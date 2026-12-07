@@ -9,6 +9,18 @@ import type {
   SessionUser
 } from '@tool-school/shared';
 
+export interface PublicCourseSummary {
+  id: string;
+  slug: string;
+  title: string;
+  subtitle: string | null;
+  category: string;
+  level: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
+  priceIdr: number;
+  chapterCount?: number;
+  creatorName?: string | null;
+}
+
 export interface CatalogCourseItem {
   id: string;
   slug: string;

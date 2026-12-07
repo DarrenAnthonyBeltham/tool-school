@@ -13,6 +13,7 @@ const booleanStringSchema = z
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  EMBED_WORKER: booleanStringSchema.default(false),
   NEXT_PUBLIC_APP_URL: z.string().url().default('http://localhost:3000'),
   REVALIDATE_SECRET: z.string().min(16).default('dev-revalidate-secret-change-me'),
   DATABASE_URL: z.string().min(1),
@@ -52,7 +53,11 @@ const envSchema = z.object({
 export type ApiEnv = z.infer<typeof envSchema>;
 
 export function loadEnv(): ApiEnv {
-  const parsed = envSchema.safeParse(process.env);
+  const parsed = envSchema.safeParse({
+    ...process.env,
+    API_PORT: process.env.PORT ?? process.env.API_PORT
+  });
+
   if (!parsed.success) {
     const formatted = parsed.error.flatten().fieldErrors;
     throw new Error(`Invalid environment configuration: ${JSON.stringify(formatted)}`);

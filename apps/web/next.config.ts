@@ -6,6 +6,22 @@ const nextConfig: NextConfig = {
   transpilePackages: ['@tool-school/shared', '@tool-school/ui'],
   images: {
     unoptimized: true
+  },
+  async rewrites() {
+    const internalApiUrl = process.env.INTERNAL_API_URL?.replace(/\/+$/, '');
+    if (!internalApiUrl) {
+      return [];
+    }
+    return {
+      beforeFiles: [],
+      afterFiles: [
+        {
+          source: '/api/:path*',
+          destination: `${internalApiUrl}/api/:path*`
+        }
+      ],
+      fallback: []
+    };
   }
 };
 

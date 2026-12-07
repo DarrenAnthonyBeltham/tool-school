@@ -1,4 +1,4 @@
-import { Queue, type ConnectionOptions } from 'bullmq';
+import { Queue } from 'bullmq';
 import { env } from '../env';
 
 export const INDEX_CHAPTER_QUEUE_NAME = 'index-chapter';
@@ -6,21 +6,19 @@ export const INDEX_CHAPTER_QUEUE_NAME = 'index-chapter';
 export interface IndexChapterJobData {
   courseId: string;
   chapterId: string;
-  courseSlug: string;
+  courseSlug?: string;
 }
 
-export function buildBullMqConnection(redisUrl: string): ConnectionOptions {
+function buildBullMqConnection(redisUrl: string) {
   const parsed = new URL(redisUrl);
-  const port = parsed.port ? Number(parsed.port) : 6379;
-  const dbPath = parsed.pathname.replace(/^\//, '');
-  const dbNumber = dbPath.length > 0 ? Number(dbPath) : 0;
+  const useTls = parsed.protocol === 'rediss:';
 
   return {
-    host: parsed.hostname || 'localhost',
-    port: Number.isFinite(port) ? port : 6379,
-    username: parsed.username || undefined,
-    password: parsed.password || undefined,
-    db: Number.isFinite(dbNumber) ? dbNumber : 0,
+    host: parsed.hostname,
+    port: parsed.port ? Number(parsed.port) : 6379,
+    username: parsed.username ? decodeURIComponent(parsed.username) : undefined,
+    password: parsed.password ? decodeURIComponent(parsed.password) : undefined,
+    tls: useTls ? {} : undefined,
     maxRetriesPerRequest: null
   };
 }
@@ -43,9 +41,11 @@ export const indexChapterQueue = new Queue<IndexChapterJobData>(
   }
 );
 
-export async function enqueueChapterIndexJob(data: IndexChapterJobData): Promise<string> {
+export async function enqueueChapterIndexJob(
+  data: IndexChapterJobData
+): Promise<string> {
   const job = await indexChapterQueue.add('index-chapter', data, {
     jobId: `chapter-${data.chapterId}-${Date.now()}`
   });
-  return job.id ?? data.chapterId;
+  return String(job.id);
 }
