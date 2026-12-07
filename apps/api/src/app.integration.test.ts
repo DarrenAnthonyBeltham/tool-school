@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { createApp } from './app';
+
+describe('Hono API integration contracts', () => {
+  const app = createApp();
+
+  it('returns 200 OK with X-Request-Id on /health and /health/', async () => {
+    const res1 = await app.request('/health');
+    expect(res1.status).toBe(200);
+    expect(res1.headers.get('x-request-id')).toBeTruthy();
+    const body1 = (await res1.json()) as { status: string };
+    expect(body1.status).toBe('ok');
+
+    const res2 = await app.request('/health/');
+    expect(res2.status).toBe(200);
+  });
+
+  it('returns structured 404 JSON envelope on unknown routes', async () => {
+    const res = await app.request('/api/non-existent-endpoint');
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as {
+      error: { code: string; requestId: string };
+    };
+    expect(body.error.code).toBe('NOT_FOUND');
+    expect(body.error.requestId).toBeTruthy();
+  });
+
+  it('blocks unauthenticated access to studio, billing, checkout, and AI tutor endpoints', async () => {
+    const checks = await Promise.all([
+      app.request('/api/studio/courses'),
+      app.request('/api/billing/overview'),
+      app.request('/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderType: 'AI_PRO_SUBSCRIPTION' })
+      }),
+      app.request('/api/ai/tutor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          courseId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          messages: [{ role: 'user', content: 'Hello' }]
+        })
+      })
+    ]);
+
+    for (const response of checks) {
+      expect(response.status).toBe(401);
+      const body = (await response.json()) as { error: { code: string } };
+      expect(body.error.code).toBe('UNAUTHORIZED');
+    }
+  });
+
+  it('rejects tampered Midtrans and Stripe payment webhooks with HTTP 401', async () => {
+    const midtransRes = await app.request('/api/webhooks/payment?provider=MIDTRANS', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        order_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        status_code: '200',
+        gross_amount: '249000.00',
+        signature_key: 'deadbeef',
+        transaction_status: 'settlement'
+      })
+    });
+    expect(midtransRes.status).toBe(401);
+    const midtransBody = (await midtransRes.json()) as { error: { code: string } };
+    expect(midtransBody.error.code).toBe('PAYMENT_SIGNATURE_INVALID');
+
+    const stripeRes = await app.request('/api/webhooks/payment?provider=STRIPE', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'stripe-signature': 't=1700000000,v1=invalid'
+      },
+      body: JSON.stringify({
+        id: 'evt_fake',
+        type: 'checkout.session.completed',
+        data: { object: { id: 'cs_fake' } }
+      })
+    });
+    expect(stripeRes.status).toBe(401);
+    const stripeBody = (await stripeRes.json()) as { error: { code: string } };
+    expect(stripeBody.error.code).toBe('PAYMENT_SIGNATURE_INVALID');
+  });
+});

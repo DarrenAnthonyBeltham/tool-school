@@ -1,0 +1,54 @@
+import { AppError } from '@tool-school/shared';
+import type { ErrorHandler } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import { captureApiException } from '../lib/sentry';
+import type { AppBindings } from '../types';
+
+export const errorHandler: ErrorHandler<AppBindings> = (err, c) => {
+  const requestId = c.get('requestId');
+  const logger = c.get('logger');
+
+  if (err instanceof AppError) {
+    if (err.statusCode >= 500) {
+      logger.error({ err, code: err.code }, 'application_error_5xx');
+      captureApiException(err, {
+        requestId,
+        code: err.code,
+        method: c.req.method,
+        path: c.req.path
+      });
+    } else {
+      logger.warn({ code: err.code, message: err.message }, 'application_error_4xx');
+    }
+
+    return c.json(
+      {
+        error: {
+          code: err.code,
+          message: err.message,
+          details: err.details,
+          requestId
+        }
+      },
+      err.statusCode as ContentfulStatusCode
+    );
+  }
+
+  logger.error({ err }, 'unhandled_server_error');
+  captureApiException(err, {
+    requestId,
+    method: c.req.method,
+    path: c.req.path
+  });
+
+  return c.json(
+    {
+      error: {
+        code: 'INTERNAL_ERROR',
+        message: 'An unexpected internal error occurred',
+        requestId
+      }
+    },
+    500
+  );
+};

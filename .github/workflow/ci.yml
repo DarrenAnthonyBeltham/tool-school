@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: toolschool
+          POSTGRES_PASSWORD: toolschool_ci_password
+          POSTGRES_DB: toolschool
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U toolschool -d toolschool"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://toolschool:toolschool_ci_password@localhost:5432/toolschool
+      REDIS_URL: redis://localhost:6379
+      BETTER_AUTH_SECRET: ci-better-auth-secret-minimum-32-characters
+      BETTER_AUTH_URL: http://localhost:4000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+      INTERNAL_API_URL: http://localhost:4000
+      REVALIDATE_SECRET: ci-revalidate-secret-minimum-32-chars
+      MIDTRANS_SERVER_KEY: SB-Mid-server-replace-me
+      STRIPE_SECRET_KEY: sk_test_replace-me
+      STRIPE_WEBHOOK_SECRET: whsec_ci_test_secret
+      OPENROUTER_API_KEY: replace-with-openrouter-api-key
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install pnpm
+        run: npm install -g pnpm@12.25.1
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Strict TypeScript typecheck
+        run: pnpm typecheck
+
+      - name: Run database migrations and seed
+        run: |
+          pnpm db:migrate
+          pnpm db:seed
+
+      - name: Run Vitest unit & API integration tests
+        run: pnpm test
+
+      - name: Build production web bundle
+        run: pnpm build
+
+      - name: Run AI evaluation harness
+        run: pnpm ai:evals
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Start API & Web servers and run Playwright E2E
+        run: |
+          pnpm --filter @tool-school/api start &
+          pnpm --filter @tool-school/web start &
+          npx wait-on http://localhost:4000/health/ready http://localhost:3000/courses --timeout 60000
+          pnpm test:e2e

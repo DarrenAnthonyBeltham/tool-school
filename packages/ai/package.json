@@ -1,0 +1,26 @@
+{
+  "name": "@tool-school/ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "evals": "tsx evals/run-evals.ts"
+  },
+  "dependencies": {
+    "@openrouter/ai-sdk-provider": "^0.7.4",
+    "@tool-school/db": "workspace:*",
+    "@tool-school/shared": "workspace:*",
+    "ai": "^4.3.16",
+    "dotenv": "^16.4.7",
+    "drizzle-orm": "^0.45.4",
+    "pdf-parse": "^2.4.5",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.3"
+  }
+}

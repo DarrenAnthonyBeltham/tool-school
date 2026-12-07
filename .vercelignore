@@ -1,0 +1,8 @@
+apps/api
+packages/ai
+packages/db
+docker
+e2e
+docker-compose*.yml
+Caddyfile
+playwright.config.ts

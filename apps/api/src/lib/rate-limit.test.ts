@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest';
+import {
+  consumeSlidingWindowRateLimit,
+  evaluateMonthlyQuota,
+  type RedisEvalLike
+} from './rate-limit';
+
+function createInMemorySlidingWindowRedis(): RedisEvalLike {
+  const store = new Map<string, Array<{ score: number; member: string }>>();
+
+  return {
+    async eval(_script, _numKeys, ...args) {
+      const key = String(args[0]);
+      const nowMs = Number(args[1]);
+      const windowMs = Number(args[2]);
+      const maxRequests = Number(args[3]);
+      const member = String(args[4]);
+
+      const entries = (store.get(key) ?? []).filter(
+        (item) => item.score > nowMs - windowMs
+      );
+
+      if (entries.length >= maxRequests) {
+        store.set(key, entries);
+        const oldestScore = entries[0]?.score ?? nowMs;
+        return [0, entries.length, oldestScore + windowMs];
+      }
+
+      entries.push({ score: nowMs, member });
+      entries.sort((a, b) => a.score - b.score);
+      store.set(key, entries);
+
+      return [1, entries.length, nowMs + windowMs];
+    }
+  };
+}
+
+describe('Redis sliding-window rate limiter', () => {
+  it('blocks requests above limit and recovers after window expiry', async () => {
+    const client = createInMemorySlidingWindowRedis();
+    const baseMs = 1_700_000_000_000;
+
+    const r1 = await consumeSlidingWindowRateLimit({
+      client,
+      key: 'ts:rl:ai:user-1',
+      limit: 2,
+      windowMs: 60_000,
+      nowMs: baseMs
+    });
+    const r2 = await consumeSlidingWindowRateLimit({
+      client,
+      key: 'ts:rl:ai:user-1',
+      limit: 2,
+      windowMs: 60_000,
+      nowMs: baseMs + 1000
+    });
+    const r3 = await consumeSlidingWindowRateLimit({
+      client,
+      key: 'ts:rl:ai:user-1',
+      limit: 2,
+      windowMs: 60_000,
+      nowMs: baseMs + 2000
+    });
+
+    expect(r1.allowed).toBe(true);
+    expect(r2.allowed).toBe(true);
+    expect(r3.allowed).toBe(false);
+    expect(r3.remaining).toBe(0);
+
+    const afterExpiry = await consumeSlidingWindowRateLimit({
+      client,
+      key: 'ts:rl:ai:user-1',
+      limit: 2,
+      windowMs: 60_000,
+      nowMs: baseMs + 61_000
+    });
+    expect(afterExpiry.allowed).toBe(true);
+  });
+});
+
+describe('Monthly AI quota metering', () => {
+  it('enforces 20-message free cap and unlocks unlimited quizzes for AI Pro', () => {
+    const freeExceeded = evaluateMonthlyQuota({
+      planTier: 'FREE',
+      used: 20,
+      freeLimit: 20,
+      proLimit: 500,
+      resetsAtIso: '2027-01-01T00:00:00.000Z'
+    });
+    expect(freeExceeded.allowed).toBe(false);
+    expect(freeExceeded.remaining).toBe(0);
+
+    const proQuiz = evaluateMonthlyQuota({
+      planTier: 'PRO',
+      used: 600,
+      freeLimit: 20,
+      proLimit: 500,
+      unlimitedForPro: true,
+      resetsAtIso: '2027-01-01T00:00:00.000Z'
+    });
+    expect(proQuiz.allowed).toBe(true);
+  });
+});

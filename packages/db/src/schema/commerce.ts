@@ -1,0 +1,91 @@
+import { desc } from 'drizzle-orm';
+import {
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  uuid
+} from 'drizzle-orm/pg-core';
+import { users } from './auth';
+import {
+  aiActionTypeEnum,
+  orderStatusEnum,
+  orderTypeEnum,
+  paymentProviderEnum
+} from './enums';
+import { chapters, courses } from './learning';
+
+export const orders = pgTable(
+  'orders',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    courseId: uuid('course_id').references(() => courses.id, { onDelete: 'restrict' }),
+    orderType: orderTypeEnum('order_type').notNull(),
+    amountIdr: integer('amount_idr').notNull(),
+    platformFeeIdr: integer('platform_fee_idr').notNull(),
+    creatorNetIdr: integer('creator_net_idr').notNull(),
+    status: orderStatusEnum('status').notNull().default('PENDING'),
+    provider: paymentProviderEnum('provider').notNull(),
+    providerRef: text('provider_ref').unique(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    paidAt: timestamp('paid_at', { withTimezone: true })
+  },
+  (table) => [index('orders_user_id_created_at_idx').on(table.userId, desc(table.createdAt))]
+);
+
+export const creatorPayoutLedger = pgTable(
+  'creator_payout_ledger',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    creatorId: uuid('creator_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    orderId: uuid('order_id')
+      .notNull()
+      .unique()
+      .references(() => orders.id, { onDelete: 'restrict' }),
+    grossIdr: integer('gross_idr').notNull(),
+    platformFeeIdr: integer('platform_fee_idr').notNull(),
+    netIdr: integer('net_idr').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index('creator_payout_ledger_creator_id_idx').on(table.creatorId)]
+);
+
+export const webhookEvents = pgTable('webhook_events', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  provider: paymentProviderEnum('provider').notNull(),
+  eventId: text('event_id').notNull().unique(),
+  eventType: text('event_type').notNull(),
+  payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().notNull(),
+  processedAt: timestamp('processed_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const aiUsageLogs = pgTable(
+  'ai_usage_logs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    courseId: uuid('course_id')
+      .notNull()
+      .references(() => courses.id, { onDelete: 'cascade' }),
+    chapterId: uuid('chapter_id').references(() => chapters.id, { onDelete: 'set null' }),
+    actionType: aiActionTypeEnum('action_type').notNull(),
+    model: text('model').notNull(),
+    promptTokens: integer('prompt_tokens').notNull(),
+    completionTokens: integer('completion_tokens').notNull(),
+    costUsd: numeric('cost_usd', { precision: 12, scale: 6 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    index('ai_usage_logs_user_id_created_at_idx').on(table.userId, desc(table.createdAt))
+  ]
+);

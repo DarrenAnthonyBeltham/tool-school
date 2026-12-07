@@ -1,0 +1,370 @@
+'use client';
+
+import type { OrderStatus } from '@tool-school/shared';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Progress
+} from '@tool-school/ui';
+import {
+  ArrowRight,
+  BookOpen,
+  CreditCard,
+  Download,
+  Sparkles
+} from 'lucide-react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { apiClientFetch, ClientApiError, getPublicApiUrl } from '@/lib/api-client';
+import type {
+  BillingOverviewResponse,
+  CheckoutResponse,
+  CourseDetailResponse
+} from '@/lib/api-types';
+import { formatCourseLevel, formatIdr } from '@/lib/format';
+
+function getOrderStatusVariant(
+  status: OrderStatus
+): 'success' | 'warning' | 'danger' | 'neutral' {
+  switch (status) {
+    case 'PAID':
+      return 'success';
+    case 'PENDING':
+      return 'warning';
+    case 'FAILED':
+    case 'EXPIRED':
+      return 'danger';
+  }
+}
+
+export function BillingPortalClient({
+  overview,
+  checkoutCourse,
+  sandboxOrderId
+}: {
+  overview: BillingOverviewResponse;
+  checkoutCourse: CourseDetailResponse | null;
+  sandboxOrderId?: string;
+}) {
+  const router = useRouter();
+  const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const quotaPercent =
+    overview.quota.monthlyMessageLimit === 0
+      ? 0
+      : Math.min(
+          100,
+          Math.round(
+            (overview.quota.messagesUsed / overview.quota.monthlyMessageLimit) * 100
+          )
+        );
+
+  const resetDateFormatted = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  }).format(new Date(overview.quota.resetsAt));
+
+  async function initiateCheckout(payload: {
+    orderType: 'COURSE_PURCHASE' | 'AI_PRO_SUBSCRIPTION';
+    courseId?: string;
+  }) {
+    setIsCheckingOut(true);
+    setErrorMessage(null);
+    setCheckoutNotice(null);
+
+    try {
+      const response = await apiClientFetch<CheckoutResponse>('/api/checkout', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+
+      if (response.mode === 'LIVE_SANDBOX') {
+        window.location.assign(response.checkoutUrl);
+        return;
+      }
+
+      setCheckoutNotice(
+        `Created PENDING sandbox order ${response.order.id} (${formatIdr(response.order.amountIdr)}). Send a signed HMAC webhook to POST /api/webhooks/payment to settle this order.`
+      );
+      router.refresh();
+    } catch (error) {
+      setErrorMessage(
+        error instanceof ClientApiError ? error.message : 'Checkout initiation failed.'
+      );
+    } finally {
+      setIsCheckingOut(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-8">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+          Billing & Customer Portal
+        </h1>
+        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+          Manage your enrolled playbooks, Tool School AI Pro subscription, monthly AI quota, and PDF invoices.
+        </p>
+      </div>
+
+      {checkoutNotice && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          {checkoutNotice}
+        </div>
+      )}
+
+      {sandboxOrderId && !checkoutNotice && (
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">
+          Sandbox order <span className="font-mono font-medium">{sandboxOrderId}</span> is awaiting signed webhook confirmation.
+        </div>
+      )}
+
+      {errorMessage && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+          {errorMessage}
+        </div>
+      )}
+
+      {checkoutCourse && !checkoutCourse.isEnrolled && (
+        <Card className="border-indigo-200 bg-indigo-50/40 dark:border-indigo-500/30 dark:bg-indigo-500/5">
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <Badge variant="accent">Ready for Checkout</Badge>
+                <CardTitle className="mt-2 text-lg">
+                  {checkoutCourse.course.title}
+                </CardTitle>
+                <CardDescription className="mt-1">
+                  One-time lifetime access · {checkoutCourse.syllabus.length} chapters · Course-scoped AI Tutor included
+                </CardDescription>
+              </div>
+              <div className="flex items-center gap-4">
+                <span className="font-mono text-xl font-bold text-zinc-900 dark:text-zinc-50">
+                  {formatIdr(checkoutCourse.course.priceIdr)}
+                </span>
+                <Button
+                  disabled={isCheckingOut}
+                  onClick={() =>
+                    void initiateCheckout({
+                      orderType: 'COURSE_PURCHASE',
+                      courseId: checkoutCourse.course.id
+                    })
+                  }
+                >
+                  <CreditCard className="h-4 w-4" />
+                  {isCheckingOut ? 'Creating Order...' : 'Proceed to Checkout'}
+                </Button>
+              </div>
+            </div>
+          </CardHeader>
+        </Card>
+      )}
+
+      <section className="grid gap-5 md:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                Tool School AI Plan
+              </CardTitle>
+              <Badge variant={overview.subscription.planTier === 'PRO' ? 'success' : 'neutral'}>
+                {overview.subscription.planTier}
+              </Badge>
+            </div>
+            <CardDescription>
+              {overview.subscription.planTier === 'PRO'
+                ? 'Active AI Pro tier with expanded monthly tutor quotas and unlimited Auto-Quizzes.'
+                : 'Upgrade to AI Pro for higher monthly AI Tutor limits, unlimited Auto-Quizzes, and chapter summaries.'}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex items-center justify-between gap-4">
+            <div>
+              <p className="font-mono text-lg font-semibold text-zinc-900 dark:text-zinc-50">
+                {formatIdr(overview.subscription.aiProPriceIdr)}
+                <span className="font-sans text-xs font-normal text-zinc-500"> / month</span>
+              </p>
+            </div>
+            {overview.subscription.planTier === 'FREE' ? (
+              <Button
+                disabled={isCheckingOut}
+                onClick={() =>
+                  void initiateCheckout({ orderType: 'AI_PRO_SUBSCRIPTION' })
+                }
+              >
+                Upgrade to AI Pro
+              </Button>
+            ) : (
+              <Badge variant="success">Active</Badge>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle>Monthly AI Quota</CardTitle>
+              <span className="font-mono text-xs text-zinc-500">
+                Resets {resetDateFormatted}
+              </span>
+            </div>
+            <CardDescription>
+              Messages and total tokens metered across all enrolled courses this billing cycle.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-mono font-medium text-zinc-900 dark:text-zinc-100">
+                {overview.quota.messagesUsed} / {overview.quota.monthlyMessageLimit} messages
+              </span>
+              <span className="font-mono text-zinc-500">
+                {overview.quota.totalTokensUsed.toLocaleString()} tokens
+              </span>
+            </div>
+            <Progress value={quotaPercent} />
+          </CardContent>
+        </Card>
+      </section>
+
+      <section>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+            Owned Courses ({overview.ownedCourses.length})
+          </h2>
+          <Link
+            href="/courses"
+            className="text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+          >
+            Browse catalog
+          </Link>
+        </div>
+
+        {overview.ownedCourses.length === 0 ? (
+          <Card className="p-8 text-center">
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">
+              You have not enrolled in any playbooks yet.
+            </p>
+            <Button variant="outline" size="sm" className="mt-4" asChild>
+              <Link href="/courses">Explore Courses</Link>
+            </Button>
+          </Card>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {overview.ownedCourses.map((course) => (
+              <Card key={course.enrollmentId} className="flex flex-col justify-between p-5">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="neutral">{course.category}</Badge>
+                    <Badge variant="accent">{formatCourseLevel(course.level)}</Badge>
+                  </div>
+                  <h3 className="mt-3 text-base font-semibold text-zinc-900 dark:text-zinc-50">
+                    {course.courseTitle}
+                  </h3>
+                </div>
+                <div className="mt-5 flex items-center justify-between border-t border-zinc-100 pt-3 dark:border-zinc-800">
+                  <span className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Active access
+                  </span>
+                  <Button size="sm" variant="outline" asChild>
+                    <Link href={`/learn/${course.courseSlug}`}>
+                      Open reader
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </Button>
+                </div>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section>
+        <h2 className="mb-3 text-base font-semibold text-zinc-900 dark:text-zinc-50">
+          Transaction History & Invoices
+        </h2>
+        <Card className="overflow-hidden">
+          {overview.orders.length === 0 ? (
+            <div className="p-8 text-center text-sm text-zinc-500 dark:text-zinc-400">
+              No transactions recorded yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-zinc-200 bg-zinc-50 text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Item</th>
+                    <th className="px-4 py-3 font-medium">Order ID</th>
+                    <th className="px-4 py-3 font-medium">Provider</th>
+                    <th className="px-4 py-3 font-medium">Amount</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-4 py-3 text-right font-medium">Invoice</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                  {overview.orders.map((order) => (
+                    <tr key={order.id}>
+                      <td className="px-4 py-3.5">
+                        <p className="font-medium text-zinc-900 dark:text-zinc-100">
+                          {order.orderType === 'COURSE_PURCHASE'
+                            ? (order.courseTitle ?? 'Course Purchase')
+                            : 'Tool School AI Pro (Monthly)'}
+                        </p>
+                        <p className="font-mono text-[11px] text-zinc-500">
+                          {new Date(order.createdAt).toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric'
+                          })}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5 font-mono text-xs text-zinc-600 dark:text-zinc-400">
+                        {order.id.slice(0, 8)}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <Badge variant="neutral">{order.provider}</Badge>
+                      </td>
+                      <td className="px-4 py-3.5 font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                        {formatIdr(order.amountIdr)}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <Badge variant={getOrderStatusVariant(order.status)}>
+                          {order.status}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        {order.status === 'PAID' ? (
+                          <Button size="sm" variant="outline" asChild>
+                            <a
+                              href={`${getPublicApiUrl()}/api/billing/orders/${order.id}/invoice`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              PDF
+                            </a>
+                          </Button>
+                        ) : (
+                          <span className="font-mono text-xs text-zinc-400">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      </section>
+    </div>
+  );
+}

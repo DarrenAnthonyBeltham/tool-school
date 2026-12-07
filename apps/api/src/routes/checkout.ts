@@ -1,0 +1,135 @@
+import { courses, enrollments, orders } from '@tool-school/db';
+import {
+  AppError,
+  calculateOrderFees,
+  checkoutRequestSchema
+} from '@tool-school/shared';
+import { and, eq } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { env } from '../env';
+import { db } from '../lib/db';
+import { getPaymentProvider } from '../lib/payments';
+import { parseJsonBody } from '../lib/validation';
+import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
+import type { AppBindings } from '../types';
+
+export const checkoutRoutes = new Hono<AppBindings>({ strict: false });
+
+checkoutRoutes.post('/', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  const body = await parseJsonBody(c, checkoutRequestSchema);
+  const provider = getPaymentProvider();
+  const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
+
+  let courseId: string | null = null;
+  let itemName = 'Tool School AI Pro (Monthly Subscription)';
+  let amountIdr = env.AI_PRO_PRICE_IDR;
+
+  if (body.orderType === 'COURSE_PURCHASE') {
+    const courseRows = await db
+      .select({
+        id: courses.id,
+        creatorId: courses.creatorId,
+        slug: courses.slug,
+        title: courses.title,
+        priceIdr: courses.priceIdr,
+        status: courses.status
+      })
+      .from(courses)
+      .where(
+        body.courseId
+          ? eq(courses.id, body.courseId)
+          : eq(courses.slug, body.courseSlug ?? '')
+      )
+      .limit(1);
+
+    const course = courseRows[0];
+    if (!course || course.status !== 'PUBLISHED') {
+      throw new AppError('NOT_FOUND', 404, 'Published course not found');
+    }
+
+    if (course.creatorId === user.id) {
+      throw new AppError('CONFLICT', 409, 'You already own this course as its creator');
+    }
+
+    const existingEnrollment = await db
+      .select({ id: enrollments.id })
+      .from(enrollments)
+      .where(
+        and(
+          eq(enrollments.userId, user.id),
+          eq(enrollments.courseId, course.id),
+          eq(enrollments.status, 'ACTIVE')
+        )
+      )
+      .limit(1);
+
+    if (existingEnrollment[0]) {
+      throw new AppError('CONFLICT', 409, 'You are already enrolled in this course');
+    }
+
+    courseId = course.id;
+    itemName = course.title;
+    amountIdr = course.priceIdr;
+  } else if (user.planTier === 'PRO') {
+    throw new AppError('CONFLICT', 409, 'Your account is already on the AI Pro plan');
+  }
+
+  const fees = calculateOrderFees(amountIdr, body.orderType, env.PLATFORM_FEE_PERCENT);
+
+  const insertedRows = await db
+    .insert(orders)
+    .values({
+      userId: user.id,
+      courseId,
+      orderType: body.orderType,
+      amountIdr: fees.amountIdr,
+      platformFeeIdr: fees.platformFeeIdr,
+      creatorNetIdr: fees.creatorNetIdr,
+      status: 'PENDING',
+      provider: provider.name
+    })
+    .returning();
+
+  const order = insertedRows[0];
+  if (!order) {
+    throw new AppError('INTERNAL_ERROR', 500, 'Failed to create checkout order');
+  }
+
+  const session = await provider.createCheckoutSession({
+    orderId: order.id,
+    userId: user.id,
+    userEmail: user.email,
+    userName: user.name,
+    orderType: body.orderType,
+    courseId,
+    itemName,
+    amountIdr: fees.amountIdr,
+    successUrl: `${appUrl}/billing`,
+    cancelUrl: `${appUrl}/billing`
+  });
+
+  await db
+    .update(orders)
+    .set({ providerRef: session.providerRef })
+    .where(eq(orders.id, order.id));
+
+  return c.json(
+    {
+      order: {
+        id: order.id,
+        orderType: order.orderType,
+        courseId: order.courseId,
+        amountIdr: order.amountIdr,
+        platformFeeIdr: order.platformFeeIdr,
+        creatorNetIdr: order.creatorNetIdr,
+        status: order.status,
+        provider: order.provider,
+        providerRef: session.providerRef
+      },
+      checkoutUrl: session.checkoutUrl,
+      mode: session.mode
+    },
+    201
+  );
+});

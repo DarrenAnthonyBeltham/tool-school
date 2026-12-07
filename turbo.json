@@ -1,0 +1,30 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "globalEnv": [
+    "NODE_ENV",
+    "DATABASE_URL",
+    "REDIS_URL",
+    "BETTER_AUTH_SECRET",
+    "BETTER_AUTH_URL",
+    "OPENROUTER_API_KEY",
+    "OPENROUTER_CHAT_MODEL",
+    "OPENROUTER_QUIZ_MODEL",
+    "OPENROUTER_EMBEDDING_MODEL",
+    "AI_FREE_MONTHLY_MESSAGE_LIMIT",
+    "AI_PRO_MONTHLY_MESSAGE_LIMIT",
+    "AI_RATE_LIMIT_PER_MINUTE"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
+    },
+    "typecheck": {
+      "dependsOn": ["^typecheck"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    }
+  }
+}
