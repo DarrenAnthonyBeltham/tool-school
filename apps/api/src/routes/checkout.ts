@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { courses, enrollments, orders } from '@tool-school/db';
 import {
   AppError,
@@ -68,6 +69,82 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
       throw new AppError('CONFLICT', 409, 'You are already enrolled in this course');
     }
 
+    if (course.priceIdr <= 0) {
+      const now = new Date();
+      const freeOrder = await db.transaction(async (tx) => {
+        const inserted = await tx
+          .insert(orders)
+          .values({
+            userId: user.id,
+            courseId: course.id,
+            orderType: body.orderType,
+            amountIdr: 0,
+            platformFeeIdr: 0,
+            creatorNetIdr: 0,
+            status: 'PAID',
+            provider: provider.name,
+            providerRef: `FREE-${randomUUID()}`,
+            paidAt: now
+          })
+          .returning();
+
+        const createdOrder = inserted[0];
+        if (!createdOrder) {
+          throw new AppError(
+            'INTERNAL_ERROR',
+            500,
+            'Failed to create free enrollment order'
+          );
+        }
+
+        const existingAny = await tx
+          .select({ id: enrollments.id })
+          .from(enrollments)
+          .where(
+            and(
+              eq(enrollments.userId, user.id),
+              eq(enrollments.courseId, course.id)
+            )
+          )
+          .limit(1);
+
+        if (existingAny[0]) {
+          await tx
+            .update(enrollments)
+            .set({ status: 'ACTIVE', enrolledAt: now })
+            .where(eq(enrollments.id, existingAny[0].id));
+        } else {
+          await tx.insert(enrollments).values({
+            userId: user.id,
+            courseId: course.id,
+            status: 'ACTIVE',
+            enrolledAt: now
+          });
+        }
+
+        return createdOrder;
+      });
+
+      return c.json(
+        {
+          order: {
+            id: freeOrder.id,
+            orderType: freeOrder.orderType,
+            courseId: freeOrder.courseId,
+            amountIdr: freeOrder.amountIdr,
+            platformFeeIdr: freeOrder.platformFeeIdr,
+            creatorNetIdr: freeOrder.creatorNetIdr,
+            status: freeOrder.status,
+            provider: freeOrder.provider,
+            providerRef: freeOrder.providerRef
+          },
+          checkoutUrl: `${appUrl}/billing?payment=success&orderId=${freeOrder.id}`,
+          mode: 'free'
+        },
+        201
+      );
+    }
+
     courseId = course.id;
     itemName = course.title;
     amountIdr = course.priceIdr;
@@ -105,7 +182,7 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
     courseId,
     itemName,
     amountIdr: fees.amountIdr,
-    successUrl: `${appUrl}/billing`,
+    successUrl: `${appUrl}/billing?payment=success&orderId=${order.id}`,
     cancelUrl: `${appUrl}/billing`
   });
 

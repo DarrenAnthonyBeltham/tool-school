@@ -6,6 +6,15 @@ import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { getPublicApiUrl } from '@/lib/api-client';
 
+const POST_LOGIN_NEXT_KEY = 'tool_school_post_login_next';
+
+function sanitizeNextPath(raw?: string | null): string | undefined {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) {
+    return undefined;
+  }
+  return raw;
+}
+
 interface AuthFormProps {
   mode: 'login' | 'register';
   nextPath?: string;
@@ -43,7 +52,18 @@ export function AuthForm({ mode, nextPath }: AuthFormProps) {
         return;
       }
 
-      router.push(nextPath ?? '/courses');
+      const storedNext =
+        typeof window !== 'undefined'
+          ? sessionStorage.getItem(POST_LOGIN_NEXT_KEY)
+          : null;
+      const target =
+        sanitizeNextPath(nextPath) ?? sanitizeNextPath(storedNext) ?? '/courses';
+
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem(POST_LOGIN_NEXT_KEY);
+      }
+
+      router.push(target);
       router.refresh();
     } catch {
       setErrorMessage('Unable to reach authentication server.');

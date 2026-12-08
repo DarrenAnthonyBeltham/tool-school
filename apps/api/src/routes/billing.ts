@@ -168,3 +168,112 @@ billingRoutes.get('/orders/:orderId/invoice', async (c) => {
     }
   });
 });
+
+billingRoutes.post('/orders/:orderId/verify', async (c) => {
+  const user = getAuthenticatedUser(c);
+  const orderId = parseUuidParam(c.req.param('orderId'), 'orderId');
+
+  const rows = await db
+    .select({
+      order: orders,
+      courseSlug: courses.slug,
+      courseTitle: courses.title
+    })
+    .from(orders)
+    .leftJoin(courses, eq(orders.courseId, courses.id))
+    .where(eq(orders.id, orderId))
+    .limit(1);
+
+  const record = rows[0];
+  if (!record) {
+    throw new AppError('NOT_FOUND', 404, 'Order not found');
+  }
+
+  if (record.order.userId !== user.id && user.role !== 'ADMIN') {
+    throw new AppError('FORBIDDEN', 403, 'You do not have access to this order');
+  }
+
+  let currentStatus = record.order.status;
+
+  if (currentStatus === 'PENDING' && env.MIDTRANS_SERVER_KEY) {
+    const midtransBaseUrl = env.MIDTRANS_IS_PRODUCTION
+      ? 'https://api.midtrans.com'
+      : 'https://api.sandbox.midtrans.com';
+    const authHeader = Buffer.from(`${env.MIDTRANS_SERVER_KEY}:`).toString('base64');
+
+    const statusRes = await fetch(`${midtransBaseUrl}/v2/${orderId}/status`, {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Basic ${authHeader}`
+      }
+    });
+
+    if (statusRes.ok) {
+      const payload = (await statusRes.json()) as {
+        transaction_status?: string;
+        fraud_status?: string;
+        transaction_id?: string;
+      };
+
+      const isSettled =
+        payload.transaction_status === 'settlement' ||
+        (payload.transaction_status === 'capture' && payload.fraud_status !== 'challenge');
+
+      if (isSettled) {
+        const now = new Date();
+        await db.transaction(async (tx) => {
+          await tx
+            .update(orders)
+            .set({
+              status: 'PAID',
+              paidAt: now,
+              providerRef: payload.transaction_id ?? record.order.providerRef
+            })
+            .where(eq(orders.id, orderId));
+
+          if (record.order.orderType === 'COURSE_PURCHASE' && record.order.courseId) {
+            const existing = await tx
+              .select({ id: enrollments.id })
+              .from(enrollments)
+              .where(
+                and(
+                  eq(enrollments.userId, record.order.userId),
+                  eq(enrollments.courseId, record.order.courseId)
+                )
+              )
+              .limit(1);
+
+            if (existing[0]) {
+              await tx
+                .update(enrollments)
+                .set({ status: 'ACTIVE', enrolledAt: now })
+                .where(eq(enrollments.id, existing[0].id));
+            } else {
+              await tx.insert(enrollments).values({
+                userId: record.order.userId,
+                courseId: record.order.courseId,
+                status: 'ACTIVE',
+                enrolledAt: now
+              });
+            }
+          } else if (record.order.orderType !== 'COURSE_PURCHASE') {
+            await tx
+              .update(users)
+              .set({ planTier: 'PRO' })
+              .where(eq(users.id, record.order.userId));
+          }
+        });
+
+        currentStatus = 'PAID';
+      }
+    }
+  }
+
+  return c.json({
+    orderId: record.order.id,
+    status: currentStatus,
+    orderType: record.order.orderType,
+    courseSlug: record.courseSlug,
+    courseTitle: record.courseTitle
+  });
+});
