@@ -1,4 +1,4 @@
-import { chapterProgress, chapters, courses } from '@tool-school/db';
+import { chapterProgress, chapters, courses, users } from '@tool-school/db';
 import {
   AppError,
   canReadChapter,
@@ -8,6 +8,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
+import { getApiPlanDefinition } from '../lib/plans';
 import { createChapterPdfDownloadUrl } from '../lib/s3';
 import { parseJsonBody, parseUuidParam } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
@@ -37,14 +38,24 @@ learnRoutes.get('/:courseSlug', async (c) => {
     throw new AppError('NOT_FOUND', 404, 'Course not found');
   }
 
-  const [courseChapters, hasActiveEnrollment] = await Promise.all([
+  const [courseChapters, hasActiveEnrollment, freshUserRows] = await Promise.all([
     db
       .select()
       .from(chapters)
       .where(eq(chapters.courseId, course.id))
       .orderBy(asc(chapters.position)),
-    user ? hasActiveEnrollmentCached(user.id, course.id) : Promise.resolve(false)
+    user ? hasActiveEnrollmentCached(user.id, course.id) : Promise.resolve(false),
+    user
+      ? db
+          .select({ planTier: users.planTier })
+          .from(users)
+          .where(eq(users.id, user.id))
+          .limit(1)
+      : Promise.resolve([])
   ]);
+
+  const viewerPlanTier = freshUserRows[0]?.planTier ?? user?.planTier ?? 'FREE';
+  const viewerPlan = getApiPlanDefinition(viewerPlanTier);
 
   const progressRows = user
     ? await db
@@ -106,6 +117,11 @@ learnRoutes.get('/:courseSlug', async (c) => {
       creatorId: course.creatorId
     },
     hasActiveEnrollment: hasActiveEnrollment || isOwnerOrAdmin,
+    viewerPlan: {
+      planTier: viewerPlanTier,
+      planName: viewerPlan.name,
+      entitlements: viewerPlan.entitlements
+    },
     progress: {
       completedCount,
       totalCount: chaptersWithAccess.length,

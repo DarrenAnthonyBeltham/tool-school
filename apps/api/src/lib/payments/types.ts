@@ -1,4 +1,9 @@
-import type { OrderType, PaymentProviderName } from '@tool-school/shared';
+import type {
+  BillingCycle,
+  OrderType,
+  PaymentProviderName,
+  PlanTier
+} from '@tool-school/shared';
 
 export interface CheckoutSessionInput {
   orderId: string;
@@ -7,6 +12,8 @@ export interface CheckoutSessionInput {
   userName: string;
   orderType: OrderType;
   courseId: string | null;
+  targetPlanTier?: PlanTier | null;
+  billingCycle?: BillingCycle | null;
   itemName: string;
   amountIdr: number;
   successUrl: string;

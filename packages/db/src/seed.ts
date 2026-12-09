@@ -20,7 +20,7 @@ interface SeedUserSpec {
   email: string;
   name: string;
   role: 'STUDENT' | 'CREATOR' | 'ADMIN';
-  planTier: 'FREE' | 'PRO';
+  planTier: 'FREE' | 'PRO' | 'MAX';
   password: string;
 }
 

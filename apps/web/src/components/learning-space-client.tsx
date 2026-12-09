@@ -16,6 +16,7 @@ import type { LearnChapterItem, LearnWorkspaceResponse } from '@/lib/api-types';
 import { formatIdr } from '@/lib/format';
 import { AiTutorDrawer } from './ai-tutor-drawer';
 import { AutoQuizDialog } from './auto-quiz-dialog';
+import { ChapterSummaryDialog } from './chapter-summary-dialog';
 import { MarkdownRenderer } from './markdown-renderer';
 
 export function LearningSpaceClient({
@@ -283,11 +284,22 @@ export function LearningSpaceClient({
                     </Button>
                   )}
                   {isAuthenticated && workspace.hasActiveEnrollment && (
+                    <ChapterSummaryDialog
+                      courseId={workspace.course.id}
+                      courseTitle={workspace.course.title}
+                      chapterId={activeChapter.id}
+                      chapterSlug={activeChapter.slug}
+                      chapterTitle={activeChapter.title}
+                      planTier={workspace.viewerPlan?.planTier ?? 'FREE'}
+                    />
+                  )}
+                  {isAuthenticated && workspace.hasActiveEnrollment && (
                     <AutoQuizDialog
                       courseId={workspace.course.id}
                       courseSlug={workspace.course.slug}
                       chapterId={activeChapter.id}
                       chapterTitle={activeChapter.title}
+                      planTier={workspace.viewerPlan?.planTier ?? 'FREE'}
                       onScoreSaved={handleQuizScoreSaved}
                     />
                   )}
@@ -317,6 +329,7 @@ export function LearningSpaceClient({
             courseSlug={workspace.course.slug}
             courseTitle={workspace.course.title}
             activeChapterId={activeChapter?.id ?? null}
+            planTier={workspace.viewerPlan?.planTier ?? 'FREE'}
             isAuthenticated={isAuthenticated}
             hasActiveEnrollment={workspace.hasActiveEnrollment}
             onSelectChapterByPosition={handleSelectChapterByPosition}

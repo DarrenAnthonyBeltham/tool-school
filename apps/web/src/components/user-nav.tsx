@@ -50,9 +50,14 @@ export function UserNav({ user }: { user: SessionUser | null }) {
         <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
           {user.name}
         </span>
-        <Badge variant={user.planTier === 'PRO' ? 'accent' : 'neutral'}>
-          {user.role}
-        </Badge>
+        {user.planTier !== 'FREE' && (
+          <Link href="/billing">
+            <Badge variant={user.planTier === 'MAX' ? 'success' : 'accent'}>
+              AI {user.planTier}
+            </Badge>
+          </Link>
+        )}
+        <Badge variant="neutral">{user.role}</Badge>
       </div>
       <Button
         type="button"

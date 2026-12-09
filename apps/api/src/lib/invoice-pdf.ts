@@ -1,4 +1,4 @@
-import type { OrderType, PaymentProviderName } from '@tool-school/shared';
+import type { BillingCycle, OrderType, PaymentProviderName, PlanTier } from '@tool-school/shared';
 import PDFDocument from 'pdfkit';
 
 export interface InvoicePdfInput {
@@ -7,6 +7,8 @@ export interface InvoicePdfInput {
   customerName: string;
   customerEmail: string;
   orderType: OrderType;
+  targetPlanTier?: PlanTier | null;
+  billingCycle?: BillingCycle | null;
   itemTitle: string;
   amountIdr: number;
   platformFeeIdr: number;
@@ -22,6 +24,18 @@ function formatInvoiceIdr(amount: number): string {
     currency: 'IDR',
     maximumFractionDigits: 0
   }).format(amount);
+}
+
+function formatInvoiceTypeLabel(input: InvoicePdfInput): string {
+  if (input.orderType === 'COURSE_PURCHASE') {
+    return 'One-Time Course';
+  }
+  const tierLabel =
+    input.targetPlanTier === 'MAX' || input.orderType === 'AI_MAX_SUBSCRIPTION'
+      ? 'AI Max'
+      : 'AI Pro';
+  const cycleLabel = input.billingCycle === 'ANNUAL' ? 'Annual' : 'Monthly';
+  return `${tierLabel} ${cycleLabel}`;
 }
 
 export async function generateInvoicePdfBuffer(input: InvoicePdfInput): Promise<Buffer> {
@@ -73,11 +87,7 @@ export async function generateInvoicePdfBuffer(input: InvoicePdfInput): Promise<
 
     const itemY = doc.y;
     doc.fontSize(11).fillColor('#18181B').text(input.itemTitle, 54, itemY, { width: 260 });
-    doc.fontSize(10).fillColor('#52525B').text(
-      input.orderType === 'COURSE_PURCHASE' ? 'One-Time Course' : 'AI Pro Monthly',
-      330,
-      itemY
-    );
+    doc.fontSize(10).fillColor('#52525B').text(formatInvoiceTypeLabel(input), 330, itemY);
     doc.fontSize(11).fillColor('#18181B').text(formatInvoiceIdr(input.amountIdr), 430, itemY, {
       width: 111,
       align: 'right'

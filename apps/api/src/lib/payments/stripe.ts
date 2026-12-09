@@ -41,7 +41,7 @@ export class StripePaymentProvider implements PaymentProvider {
   public async createCheckoutSession(
     input: CheckoutSessionInput
   ): Promise<CheckoutSessionOutput> {
-      if (this.hasPlaceholderKey()) {
+    if (this.hasPlaceholderKey()) {
       const providerRef = `stripe-sim-${input.orderId}`;
       return {
         provider: 'STRIPE',
@@ -66,6 +66,12 @@ export class StripePaymentProvider implements PaymentProvider {
     params.set('metadata[orderType]', input.orderType);
     if (input.courseId) {
       params.set('metadata[courseId]', input.courseId);
+    }
+    if (input.targetPlanTier) {
+      params.set('metadata[targetPlanTier]', input.targetPlanTier);
+    }
+    if (input.billingCycle) {
+      params.set('metadata[billingCycle]', input.billingCycle);
     }
 
     const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {

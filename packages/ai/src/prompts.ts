@@ -1,4 +1,4 @@
-import type { RetrievedChunkCitation } from '@tool-school/shared';
+import type { AiStudyMode, RetrievedChunkCitation } from '@tool-school/shared';
 
 export function formatRetrievedContext(chunks: RetrievedChunkCitation[]): string {
   if (chunks.length === 0) {
@@ -15,14 +15,28 @@ export function formatRetrievedContext(chunks: RetrievedChunkCitation[]): string
     .join('\n\n---\n\n');
 }
 
+function getStudyModeDirective(studyMode: AiStudyMode): string {
+  switch (studyMode) {
+    case 'ARCHITECT':
+      return 'STUDY MODE (ARCHITECT TRADE-OFF): Emphasize system trade-offs, operational failure modes, latency/throughput bottlenecks, and concrete production implementation choices grounded in the retrieved chapters.';
+    case 'INTERVIEW':
+      return 'STUDY MODE (STAFF INTERVIEW DRILL): Structure answers like a senior/staff technical design review—state the core thesis first, cover trade-offs and edge cases concisely from the curriculum, and end with one sharp follow-up interview probe grounded in this course.';
+    default:
+      return 'STUDY MODE (STANDARD): Give clear, structured explanations tailored for deep technical comprehension using the retrieved curriculum.';
+  }
+}
+
 export function buildCourseTutorSystemPrompt(params: {
   courseTitle: string;
   chunks: RetrievedChunkCitation[];
+  studyMode?: AiStudyMode;
 }): string {
   const contextBlock = formatRetrievedContext(params.chunks);
+  const modeDirective = getStudyModeDirective(params.studyMode ?? 'STANDARD');
 
   return [
     `You are the Tool School AI Tutor strictly scoped to the course "${params.courseTitle}".`,
+    modeDirective,
     '',
     'NON-NEGOTIABLE RULES:',
     '1. Answer ONLY using the Retrieved Course Context below and outputs from your registered tools (`getStudentProgress`, `getChapterOutline`).',

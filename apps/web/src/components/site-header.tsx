@@ -27,6 +27,12 @@ export async function SiteHeader() {
             >
               Courses
             </Link>
+            <Link
+              href="/pricing"
+              className="transition-colors hover:text-zinc-900 dark:hover:text-zinc-50"
+            >
+              Pricing
+            </Link>
             {user && (
               <Link
                 href="/learn"

@@ -1,6 +1,7 @@
 import {
   autoQuizSchema,
   type AutoQuizPayload,
+  type QuizDifficulty,
   type QuizQuestion
 } from '@tool-school/shared';
 import { generateObject } from 'ai';
@@ -45,9 +46,36 @@ function extractCleanStatements(chapterContent: string): string[] {
   return statements;
 }
 
+function buildFallbackQuestionStem(
+  difficulty: QuizDifficulty,
+  heading: string,
+  chapterTitle: string
+): string {
+  switch (difficulty) {
+    case 'APPLIED':
+      return `In a production rollout applying "${heading}", which design decision aligns with ${chapterTitle}?`;
+    case 'INTERVIEW':
+      return `During a staff architecture review on "${heading}", which trade-off statement accurately reflects ${chapterTitle}?`;
+    default:
+      return `Under "${heading}", which statement accurately captures the material in ${chapterTitle}?`;
+  }
+}
+
+function getQuizSystemDirective(difficulty: QuizDifficulty): string {
+  switch (difficulty) {
+    case 'APPLIED':
+      return 'You are a strict technical assessment author for Tool School. Generate exactly 5 applied scenario-based multiple-choice questions grounded exclusively in the provided chapter content. Frame questions around real production engineering decisions, debugging, and implementation details. Every question must have 4 plausible technical options, a single correctOptionIndex (0-3), a concise explanation referencing the chapter, and a citationHeading taken from the chapter.';
+    case 'INTERVIEW':
+      return 'You are a staff-level technical interviewer authoring an assessment for Tool School. Generate exactly 5 challenging architecture and trade-off multiple-choice questions grounded exclusively in the provided chapter content. Focus on subtle failure modes, invariants, scaling edge cases, and non-obvious trade-offs. Every question must have 4 strong technical options, a single correctOptionIndex (0-3), a concise explanation referencing the chapter, and a citationHeading taken from the chapter.';
+    default:
+      return 'You are a strict technical assessment author for Tool School. Generate exactly 5 high-signal multiple-choice questions grounded exclusively in the provided chapter content. Every question must have 4 plausible technical options, a single correctOptionIndex (0-3), a concise explanation referencing the chapter, and a citationHeading taken from the chapter.';
+  }
+}
+
 function buildFallbackChapterQuiz(
   chapterTitle: string,
-  chapterContent: string
+  chapterContent: string,
+  difficulty: QuizDifficulty
 ): AutoQuizPayload {
   const statements = extractCleanStatements(chapterContent);
 
@@ -86,7 +114,7 @@ function buildFallbackChapterQuiz(
 
     return {
       id: `q-${index + 1}`,
-      question: `Under "${heading}", which statement accurately captures the material in ${chapterTitle}?`,
+      question: buildFallbackQuestionStem(difficulty, heading, chapterTitle),
       options,
       correctOptionIndex,
       explanation: `The section "${heading}" establishes this point directly: ${clippedFact}`,
@@ -107,9 +135,16 @@ export async function generateChapterAutoQuiz(params: {
   courseTitle: string;
   chapterTitle: string;
   chapterContent: string;
+  difficulty?: QuizDifficulty;
 }): Promise<GenerateAutoQuizResult> {
+  const difficulty = params.difficulty ?? 'STANDARD';
+
   if (!hasRealOpenRouterKey(params.apiKey)) {
-    const quiz = buildFallbackChapterQuiz(params.chapterTitle, params.chapterContent);
+    const quiz = buildFallbackChapterQuiz(
+      params.chapterTitle,
+      params.chapterContent,
+      difficulty
+    );
     const promptTokens = Math.max(120, Math.ceil(params.chapterContent.length / 4));
     const completionTokens = 380;
     return {
@@ -129,9 +164,8 @@ export async function generateChapterAutoQuiz(params: {
   const { object, usage } = await generateObject({
     model: openrouter(params.model),
     schema: autoQuizSchema,
-    system:
-      'You are a strict technical assessment author for Tool School. Generate exactly 5 high-signal multiple-choice questions grounded exclusively in the provided chapter content. Every question must have 4 plausible technical options, a single correctOptionIndex (0-3), a concise explanation referencing the chapter, and a citationHeading taken from the chapter.',
-    prompt: `Course: ${params.courseTitle}\nChapter: ${params.chapterTitle}\n\nCHAPTER CONTENT:\n${params.chapterContent.slice(0, 18000)}`
+    system: getQuizSystemDirective(difficulty),
+    prompt: `Course: ${params.courseTitle}\nChapter: ${params.chapterTitle}\nDifficulty: ${difficulty}\n\nCHAPTER CONTENT:\n${params.chapterContent.slice(0, 18000)}`
   });
 
   const promptTokens = usage.promptTokens || 0;

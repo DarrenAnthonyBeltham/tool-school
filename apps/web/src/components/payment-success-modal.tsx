@@ -1,5 +1,11 @@
 'use client';
 
+import {
+  formatSubscriptionOrderLabel,
+  type BillingCycle,
+  type OrderType,
+  type PlanTier
+} from '@tool-school/shared';
 import { Button } from '@tool-school/ui';
 import { ArrowRight, CheckCircle2, Clock, Loader2, X } from 'lucide-react';
 import Link from 'next/link';
@@ -10,7 +16,9 @@ import { getPublicApiUrl } from '@/lib/api-client';
 interface VerifyResult {
   orderId: string;
   status: string;
-  orderType: string;
+  orderType: OrderType;
+  targetPlanTier?: PlanTier | null;
+  billingCycle?: BillingCycle | null;
   courseSlug: string | null;
   courseTitle: string | null;
 }
@@ -92,6 +100,12 @@ export function PaymentSuccessModal({
     return null;
   }
 
+  const paidMessage = result?.courseTitle
+    ? `${result.courseTitle} is now unlocked and added to your Owned Courses.`
+    : result
+      ? `${formatSubscriptionOrderLabel(result.orderType, result.targetPlanTier, result.billingCycle)} is now active on your account.`
+      : 'Your Tool School AI subscription is now active.';
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
       <div className="relative w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-950">
@@ -111,7 +125,7 @@ export function PaymentSuccessModal({
               Confirming your payment...
             </h2>
             <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-              Unlocking your course access and refreshing your library.
+              Activating your access and refreshing your billing profile.
             </p>
           </div>
         )}
@@ -125,9 +139,7 @@ export function PaymentSuccessModal({
               Payment Completed!
             </h2>
             <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-              {result?.courseTitle
-                ? `${result.courseTitle} is now unlocked and added to your Owned Courses.`
-                : 'Your Tool School AI Pro subscription is now active.'}
+              {paidMessage}
             </p>
 
             <div className="mt-6 flex w-full flex-col gap-2 sm:flex-row">
@@ -139,14 +151,14 @@ export function PaymentSuccessModal({
                   </Button>
                 </Link>
               )}
-                <Button
+              <Button
                 type="button"
                 variant={result?.courseSlug ? 'outline' : 'primary'}
                 onClick={() => setOpen(false)}
                 className={result?.courseSlug ? '' : 'w-full'}
-                >
+              >
                 View Billing
-                </Button>
+              </Button>
             </div>
           </div>
         )}
@@ -160,7 +172,7 @@ export function PaymentSuccessModal({
               Payment Processing
             </h2>
             <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-              Midtrans has not settled this transaction yet. Once you complete payment in the Midtrans simulator, refresh this page to see your course.
+              The payment provider has not settled this transaction yet. Once you complete payment, refresh this page to see your updated access.
             </p>
             <Button
               type="button"

@@ -44,7 +44,7 @@ export class MidtransPaymentProvider implements PaymentProvider {
   public async createCheckoutSession(
     input: CheckoutSessionInput
   ): Promise<CheckoutSessionOutput> {
-      if (this.hasPlaceholderKey()) {
+    if (this.hasPlaceholderKey()) {
       const providerRef = `midtrans-sim-${input.orderId}`;
       return {
         provider: 'MIDTRANS',
@@ -59,6 +59,9 @@ export class MidtransPaymentProvider implements PaymentProvider {
       : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
 
     const authToken = Buffer.from(`${this.serverKey}:`).toString('base64');
+    const itemId =
+      input.courseId ??
+      `tool-school-ai-${(input.targetPlanTier ?? 'PRO').toLowerCase()}-${(input.billingCycle ?? 'MONTHLY').toLowerCase()}`;
 
     const response = await fetch(endpoint, {
       method: 'POST',
@@ -74,7 +77,7 @@ export class MidtransPaymentProvider implements PaymentProvider {
         },
         item_details: [
           {
-            id: input.courseId ?? 'tool-school-ai-pro',
+            id: itemId.slice(0, 50),
             price: input.amountIdr,
             quantity: 1,
             name: input.itemName.slice(0, 50)
@@ -86,7 +89,7 @@ export class MidtransPaymentProvider implements PaymentProvider {
         },
         custom_field1: input.userId,
         custom_field2: input.orderType,
-        custom_field3: input.courseId ?? '',
+        custom_field3: input.courseId ?? `${input.targetPlanTier ?? ''}:${input.billingCycle ?? ''}`,
         callbacks: {
           finish: input.successUrl
         }

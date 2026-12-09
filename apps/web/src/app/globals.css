@@ -122,3 +122,87 @@
 .dark .editorial-prose blockquote {
   color: #a1a1aa;
 }
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(9, 9, 11, 0.58);
+  backdrop-filter: blur(4px);
+}
+
+.plan-comparison-region {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+  scrollbar-gutter: stable;
+}
+
+.plan-comparison-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.plan-comparison-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+.plan-comparison-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+}
+
+@container (width < 600px) {
+  .plan-comparison-table,
+  .plan-comparison-table thead,
+  .plan-comparison-table tbody,
+  .plan-comparison-table tr,
+  .plan-comparison-table th,
+  .plan-comparison-table td {
+    display: block;
+  }
+
+  .plan-comparison-table thead {
+    display: none;
+  }
+
+  .plan-comparison-table tbody tr {
+    margin-block-end: 0.75rem;
+    border-radius: 0.75rem;
+    border: 1px solid #e4e4e7;
+    overflow: clip;
+  }
+
+  .dark .plan-comparison-table tbody tr {
+    border-color: #27272a;
+  }
+
+  .plan-comparison-table tbody th {
+    position: static;
+    border-bottom: 1px solid #f4f4f5;
+  }
+
+  .dark .plan-comparison-table tbody th {
+    border-bottom-color: #27272a;
+  }
+
+  .plan-comparison-table tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .plan-comparison-table tbody td::before {
+    content: attr(data-plan);
+    font-weight: 600;
+    font-size: 0.75rem;
+    color: #71717a;
+  }
+}

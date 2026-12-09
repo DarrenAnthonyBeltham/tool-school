@@ -1,6 +1,12 @@
 'use client';
 
 import { useChat } from '@ai-sdk/react';
+import {
+  canUseStudyMode,
+  getPlanDefinition,
+  type AiStudyMode,
+  type PlanTier
+} from '@tool-school/shared';
 import { Badge, Button, Input } from '@tool-school/ui';
 import { ArrowUp, BookMarked, Lock, Sparkles, Square } from 'lucide-react';
 import Link from 'next/link';
@@ -10,12 +16,23 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   type ReactNode
 } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { getPublicApiUrl } from '@/lib/api-client';
+
+const STUDY_MODE_OPTIONS: Array<{
+  mode: AiStudyMode;
+  label: string;
+  requiredLabel: string | null;
+}> = [
+  { mode: 'STANDARD', label: 'Standard', requiredLabel: null },
+  { mode: 'ARCHITECT', label: 'Architect', requiredLabel: 'PRO' },
+  { mode: 'INTERVIEW', label: 'Interview', requiredLabel: 'MAX' }
+];
 
 function splitTextWithCitations(
   text: string,
@@ -92,6 +109,7 @@ export function AiTutorDrawer({
   courseSlug,
   courseTitle,
   activeChapterId,
+  planTier = 'FREE',
   isAuthenticated,
   hasActiveEnrollment,
   onSelectChapterByPosition
@@ -100,11 +118,16 @@ export function AiTutorDrawer({
   courseSlug: string;
   courseTitle: string;
   activeChapterId: string | null;
+  planTier?: PlanTier;
   isAuthenticated: boolean;
   hasActiveEnrollment: boolean;
   onSelectChapterByPosition: (position: number) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [studyMode, setStudyMode] = useState<AiStudyMode>('STANDARD');
+  const [lockedModeHint, setLockedModeHint] = useState<string | null>(null);
+
+  const plan = getPlanDefinition(planTier);
 
   const {
     messages,
@@ -120,7 +143,8 @@ export function AiTutorDrawer({
     credentials: 'include',
     body: {
       courseId,
-      chapterId: activeChapterId
+      chapterId: activeChapterId,
+      studyMode
     }
   });
 
@@ -179,25 +203,87 @@ export function AiTutorDrawer({
     [onSelectChapterByPosition]
   );
 
-  const quickPrompts = [
-    'Summarize the core architectural takeaway from this course.',
-    'Check my progress and recommend which chapter to study next.',
-    'Show the full chapter outline of this course.'
-  ];
+  const quickPrompts =
+    studyMode === 'ARCHITECT'
+      ? [
+          'Compare the main architectural trade-offs and failure modes covered in this course.',
+          'What production bottlenecks should I watch for when implementing these chapters?',
+          'Which chapter invariants protect data integrity under concurrency?'
+        ]
+      : studyMode === 'INTERVIEW'
+        ? [
+            'Quiz me like a staff engineer on the hardest design decision in this course.',
+            'Give me a concise design-review defense of this course architecture and probe my edge cases.',
+            'Check my weak quiz chapters and drill me on the first gap.'
+          ]
+        : [
+            'Summarize the core architectural takeaway from this course.',
+            'Check my progress and recommend which chapter to study next.',
+            'Show the full chapter outline of this course.'
+          ];
 
   return (
     <aside className="flex w-96 shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
       <div className="border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 text-sm font-semibold text-zinc-900 dark:text-zinc-50">
             <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
             Course AI Tutor
           </span>
-          <Badge variant="accent">Course-Scoped RAG</Badge>
+          <Badge variant="accent">{plan.entitlements.ragTopK}x RAG</Badge>
         </div>
         <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
           Grounded exclusively in indexed chapters of {courseTitle}.
         </p>
+
+        {isAuthenticated && hasActiveEnrollment && (
+          <div className="mt-3 space-y-2">
+            <div className="grid grid-cols-3 gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-zinc-800 dark:bg-zinc-900">
+              {STUDY_MODE_OPTIONS.map((option) => {
+                const unlocked = canUseStudyMode(planTier, option.mode);
+                const isSelected = studyMode === option.mode;
+                return (
+                  <button
+                    key={option.mode}
+                    type="button"
+                    onClick={() => {
+                      if (!unlocked) {
+                        setLockedModeHint(
+                          `${option.label} mode unlocks on ${option.requiredLabel === 'MAX' ? 'Staff Max' : 'Builder Pro'}.`
+                        );
+                        return;
+                      }
+                      setLockedModeHint(null);
+                      setStudyMode(option.mode);
+                    }}
+                    className={`flex cursor-pointer items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                      isSelected
+                        ? 'bg-white text-indigo-700 shadow-xs dark:bg-zinc-800 dark:text-indigo-300'
+                        : unlocked
+                          ? 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                          : 'text-zinc-400 hover:text-zinc-600 dark:text-zinc-500'
+                    }`}
+                  >
+                    {!unlocked && <Lock className="h-2.5 w-2.5 shrink-0" />}
+                    <span>{option.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {lockedModeHint && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1.5 text-[11px] text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">
+                <span>{lockedModeHint}</span>
+                <Link
+                  href="/pricing"
+                  className="shrink-0 font-semibold text-indigo-700 underline dark:text-indigo-300"
+                >
+                  Upgrade
+                </Link>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {!isAuthenticated || !hasActiveEnrollment ? (
@@ -258,7 +344,7 @@ export function AiTutorDrawer({
                   }`}
                 >
                   <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                    {message.role === 'user' ? 'You' : 'AI Tutor'}
+                    {message.role === 'user' ? 'You' : `AI Tutor · ${studyMode}`}
                   </span>
                   <div
                     className={`max-w-[92%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
@@ -287,10 +373,10 @@ export function AiTutorDrawer({
               <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
                 <p>{parseErrorMessage(error)}</p>
                 <Link
-                  href="/billing"
+                  href="/pricing"
                   className="mt-1.5 inline-block font-medium underline"
                 >
-                  Manage AI plan & quota in /billing
+                  Compare AI plans &amp; upgrade in /pricing
                 </Link>
               </div>
             )}
@@ -303,7 +389,13 @@ export function AiTutorDrawer({
             <Input
               value={input}
               onChange={handleInputChange}
-              placeholder="Ask about this course..."
+              placeholder={
+                studyMode === 'ARCHITECT'
+                  ? 'Ask about trade-offs or failure modes...'
+                  : studyMode === 'INTERVIEW'
+                    ? 'Ask for an interview drill or review...'
+                    : 'Ask about this course...'
+              }
               disabled={isStreaming}
               className="text-xs"
             />

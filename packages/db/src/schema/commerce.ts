@@ -12,9 +12,11 @@ import {
 import { users } from './auth';
 import {
   aiActionTypeEnum,
+  billingCycleEnum,
   orderStatusEnum,
   orderTypeEnum,
-  paymentProviderEnum
+  paymentProviderEnum,
+  planTierEnum
 } from './enums';
 import { chapters, courses } from './learning';
 
@@ -27,6 +29,8 @@ export const orders = pgTable(
       .references(() => users.id, { onDelete: 'restrict' }),
     courseId: uuid('course_id').references(() => courses.id, { onDelete: 'restrict' }),
     orderType: orderTypeEnum('order_type').notNull(),
+    targetPlanTier: planTierEnum('target_plan_tier'),
+    billingCycle: billingCycleEnum('billing_cycle'),
     amountIdr: integer('amount_idr').notNull(),
     platformFeeIdr: integer('platform_fee_idr').notNull(),
     creatorNetIdr: integer('creator_net_idr').notNull(),

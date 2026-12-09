@@ -4,6 +4,7 @@ import {
   createOpenRouterClient,
   estimateTokenCostUsd,
   generateChapterAutoQuiz,
+  generateChapterSummary,
   generateSingleEmbedding,
   hasRealOpenRouterKey,
   queryChapterOutline,
@@ -15,6 +16,12 @@ import {
   aiTutorRequestSchema,
   AppError,
   autoQuizRequestSchema,
+  canExportStudyNotes,
+  canUseChapterSummary,
+  canUseQuizDifficulty,
+  canUseStudyMode,
+  chapterSummaryRequestSchema,
+  type AiStudyMode,
   type RetrievedChunkCitation
 } from '@tool-school/shared';
 import { streamText } from 'ai';
@@ -23,9 +30,12 @@ import { Hono } from 'hono';
 import { env } from '../env';
 import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
+import { getApiPlanDefinition } from '../lib/plans';
 import {
   checkAiRateLimit,
   checkMonthlyAiQuota,
+  checkMonthlyQuizQuota,
+  getFreshUserPlanTier,
   incrementMonthlyAiQuota
 } from '../lib/rate-limit';
 import { parseJsonBody } from '../lib/validation';
@@ -79,6 +89,7 @@ async function buildDeterministicTutorReply(params: {
   courseId: string;
   courseTitle: string;
   prompt: string;
+  studyMode: AiStudyMode;
   chunks: RetrievedChunkCitation[];
 }): Promise<string> {
   const lower = params.prompt.toLowerCase();
@@ -114,12 +125,21 @@ async function buildDeterministicTutorReply(params: {
     return `That topic is outside the scope of **${params.courseTitle}**. I can only answer questions grounded in the indexed chapters of this course.`;
   }
 
-  const topChunks = params.chunks.slice(0, 2);
+  const maxExcerpts = params.studyMode === 'INTERVIEW' ? 3 : 2;
+  const topChunks = params.chunks.slice(0, maxExcerpts);
   const excerpts = topChunks.map((chunk) => {
     const citation = `[Chapter ${chunk.chapterPosition}: ${chunk.chapterTitle}]`;
     const snippet = chunk.content.replace(/^#{1,3}\s+/gm, '').trim().slice(0, 420);
     return `${citation}\n${snippet}`;
   });
+
+  if (params.studyMode === 'ARCHITECT') {
+    return `**Architect Trade-Off View** for **${params.courseTitle}**:\n\n${excerpts.join('\n\n')}\n\n**Production Check:** Validate operational bounds, failure recovery paths, and index behavior before deploying this pattern.`;
+  }
+
+  if (params.studyMode === 'INTERVIEW') {
+    return `**Staff Interview Synthesis** for **${params.courseTitle}**:\n\n${excerpts.join('\n\n')}\n\n**Follow-up Probe:** If traffic grew 10x on this path, which bottleneck from the cited sections would surface first and how would you isolate it?`;
+  }
 
   return `Based on the indexed curriculum of **${params.courseTitle}**:\n\n${excerpts.join('\n\n')}`;
 }
@@ -175,7 +195,20 @@ aiRoutes.post('/tutor', async (c) => {
     courseId: body.courseId
   });
 
-  const rateLimit = await checkAiRateLimit(user.id);
+  const planTier = await getFreshUserPlanTier(user.id);
+  const plan = getApiPlanDefinition(planTier);
+
+  if (!canUseStudyMode(planTier, body.studyMode)) {
+    const requiredLabel = body.studyMode === 'INTERVIEW' ? 'Staff Max' : 'Builder Pro';
+    throw new AppError(
+      'FORBIDDEN',
+      403,
+      `${body.studyMode} study mode requires the ${requiredLabel} plan. Upgrade in /pricing or /billing to unlock it.`,
+      { requiredPlan: body.studyMode === 'INTERVIEW' ? 'MAX' : 'PRO', studyMode: body.studyMode }
+    );
+  }
+
+  const rateLimit = await checkAiRateLimit(user.id, planTier);
   if (!rateLimit.allowed) {
     throw new AppError(
       'RATE_LIMITED',
@@ -187,13 +220,14 @@ aiRoutes.post('/tutor', async (c) => {
 
   const quota = await checkMonthlyAiQuota({
     userId: user.id,
+    planTier,
     unlimitedForPro: false
   });
   if (!quota.allowed) {
     throw new AppError(
       'QUOTA_EXCEEDED',
       429,
-      `Monthly AI Tutor quota reached (${quota.used}/${quota.limit}). Resets at ${quota.resetsAtIso}. Upgrade to AI Pro in /billing for higher limits.`,
+      `Monthly AI Tutor quota reached (${quota.used}/${quota.limit}). Resets at ${quota.resetsAtIso}. Upgrade your AI plan in /pricing for higher limits.`,
       {
         used: quota.used,
         limit: quota.limit,
@@ -216,20 +250,28 @@ aiRoutes.post('/tutor', async (c) => {
     appUrl: env.NEXT_PUBLIC_APP_URL
   });
 
+  const ragTopK = plan.entitlements.ragTopK;
   const retrievedChunks = await retrieveCourseScopedChunks({
     db,
     courseId: course.id,
     queryEmbedding,
-    topK: 5,
+    topK: ragTopK,
     minSimilarity: liveOpenRouter ? 0.25 : 0.14
   });
+
+  const activeChatModel =
+    plan.entitlements.priorityModel && env.OPENROUTER_MAX_CHAT_MODEL
+      ? env.OPENROUTER_MAX_CHAT_MODEL
+      : env.OPENROUTER_CHAT_MODEL;
 
   const responseHeaders = {
     'X-RateLimit-Limit': String(rateLimit.limit),
     'X-RateLimit-Remaining': String(rateLimit.remaining),
     'X-RateLimit-Reset': rateLimit.resetAtIso,
     'X-Quota-Remaining': String(Math.max(0, quota.remaining - 1)),
-    'X-Quota-Reset': quota.resetsAtIso
+    'X-Quota-Reset': quota.resetsAtIso,
+    'X-Plan-Tier': planTier,
+    'X-Rag-TopK': String(ragTopK)
   };
 
   if (!liveOpenRouter) {
@@ -238,13 +280,14 @@ aiRoutes.post('/tutor', async (c) => {
       courseId: course.id,
       courseTitle: course.title,
       prompt: lastUserMessage.content,
+      studyMode: body.studyMode,
       chunks: retrievedChunks
     });
 
     const promptTokens =
       Math.ceil(lastUserMessage.content.length / 4) + retrievedChunks.length * 140;
     const completionTokens = Math.max(20, Math.ceil(replyText.length / 4));
-    const modelLabel = `${env.OPENROUTER_CHAT_MODEL}:fallback`;
+    const modelLabel = `${activeChatModel}:fallback`;
 
     await db.insert(aiUsageLogs).values({
       userId: user.id,
@@ -254,11 +297,7 @@ aiRoutes.post('/tutor', async (c) => {
       model: modelLabel,
       promptTokens,
       completionTokens,
-      costUsd: estimateTokenCostUsd(
-        env.OPENROUTER_CHAT_MODEL,
-        promptTokens,
-        completionTokens
-      )
+      costUsd: estimateTokenCostUsd(activeChatModel, promptTokens, completionTokens)
     });
 
     await incrementMonthlyAiQuota(user.id);
@@ -277,10 +316,11 @@ aiRoutes.post('/tutor', async (c) => {
   });
 
   const result = streamText({
-    model: openrouter(env.OPENROUTER_CHAT_MODEL),
+    model: openrouter(activeChatModel),
     system: buildCourseTutorSystemPrompt({
       courseTitle: course.title,
-      chunks: retrievedChunks
+      chunks: retrievedChunks,
+      studyMode: body.studyMode
     }),
     messages: body.messages.map((message) => ({
       role: message.role,
@@ -291,7 +331,7 @@ aiRoutes.post('/tutor', async (c) => {
       userId: user.id,
       courseId: course.id
     }),
-    maxSteps: 4,
+    maxSteps: planTier === 'MAX' ? 6 : 4,
     onFinish: async ({ usage }) => {
       const promptTokens = usage.promptTokens || 0;
       const completionTokens = usage.completionTokens || 0;
@@ -301,14 +341,10 @@ aiRoutes.post('/tutor', async (c) => {
         courseId: course.id,
         chapterId: body.chapterId ?? retrievedChunks[0]?.chapterId ?? null,
         actionType: 'TUTOR_CHAT',
-        model: env.OPENROUTER_CHAT_MODEL,
+        model: activeChatModel,
         promptTokens,
         completionTokens,
-        costUsd: estimateTokenCostUsd(
-          env.OPENROUTER_CHAT_MODEL,
-          promptTokens,
-          completionTokens
-        )
+        costUsd: estimateTokenCostUsd(activeChatModel, promptTokens, completionTokens)
       });
 
       await incrementMonthlyAiQuota(user.id);
@@ -330,7 +366,22 @@ aiRoutes.post('/quiz', async (c) => {
     courseId: body.courseId
   });
 
-  const rateLimit = await checkAiRateLimit(user.id);
+  const planTier = await getFreshUserPlanTier(user.id);
+
+  if (!canUseQuizDifficulty(planTier, body.difficulty)) {
+    const requiredLabel = body.difficulty === 'INTERVIEW' ? 'Staff Max' : 'Builder Pro';
+    throw new AppError(
+      'FORBIDDEN',
+      403,
+      `${body.difficulty} quiz difficulty requires the ${requiredLabel} plan. Upgrade in /pricing to unlock it.`,
+      {
+        requiredPlan: body.difficulty === 'INTERVIEW' ? 'MAX' : 'PRO',
+        difficulty: body.difficulty
+      }
+    );
+  }
+
+  const rateLimit = await checkAiRateLimit(user.id, planTier);
   if (!rateLimit.allowed) {
     throw new AppError(
       'RATE_LIMITED',
@@ -340,15 +391,33 @@ aiRoutes.post('/quiz', async (c) => {
     );
   }
 
+  const quizQuota = await checkMonthlyQuizQuota({
+    userId: user.id,
+    planTier
+  });
+  if (!quizQuota.allowed) {
+    throw new AppError(
+      'QUOTA_EXCEEDED',
+      429,
+      `Monthly Auto-Quiz limit reached (${quizQuota.used}/${quizQuota.limit}). Upgrade to Builder Pro or Staff Max in /pricing for unlimited Auto-Quizzes.`,
+      {
+        used: quizQuota.used,
+        limit: quizQuota.limit,
+        resetsAt: quizQuota.resetsAtIso
+      }
+    );
+  }
+
   const quota = await checkMonthlyAiQuota({
     userId: user.id,
+    planTier,
     unlimitedForPro: true
   });
   if (!quota.allowed) {
     throw new AppError(
       'QUOTA_EXCEEDED',
       429,
-      `Monthly AI quota reached (${quota.used}/${quota.limit}). Upgrade to AI Pro in /billing for unlimited Auto-Quizzes.`,
+      `Monthly AI quota reached (${quota.used}/${quota.limit}). Upgrade to Builder Pro in /pricing for unlimited Auto-Quizzes.`,
       {
         used: quota.used,
         limit: quota.limit,
@@ -378,7 +447,8 @@ aiRoutes.post('/quiz', async (c) => {
     appUrl: env.NEXT_PUBLIC_APP_URL,
     courseTitle: course.title,
     chapterTitle: chapter.title,
-    chapterContent: chapter.contentMd
+    chapterContent: chapter.contentMd,
+    difficulty: body.difficulty
   });
 
   await db.insert(aiUsageLogs).values({
@@ -396,6 +466,214 @@ aiRoutes.post('/quiz', async (c) => {
 
   return c.json({
     quiz: generated.quiz,
+    difficulty: body.difficulty,
+    usage: {
+      model: generated.model,
+      promptTokens: generated.promptTokens,
+      completionTokens: generated.completionTokens,
+      costUsd: generated.costUsd
+    }
+  });
+});
+
+aiRoutes.post('/summary', async (c) => {
+  const user = getAuthenticatedUser(c);
+  const body = await parseJsonBody(c, chapterSummaryRequestSchema);
+
+  const course = await assertCourseAiAccess({
+    userId: user.id,
+    userRole: user.role,
+    courseId: body.courseId
+  });
+
+  const planTier = await getFreshUserPlanTier(user.id);
+  if (!canUseChapterSummary(planTier)) {
+    throw new AppError(
+      'FORBIDDEN',
+      403,
+      'Chapter Executive Briefs require Builder Pro or Staff Max. Upgrade your plan in /pricing to unlock one-click summaries.',
+      { requiredPlan: 'PRO' }
+    );
+  }
+
+  const rateLimit = await checkAiRateLimit(user.id, planTier);
+  if (!rateLimit.allowed) {
+    throw new AppError(
+      'RATE_LIMITED',
+      429,
+      `Rate limit exceeded (${rateLimit.limit} requests/minute). Try again after ${rateLimit.resetAtIso}.`,
+      { resetAt: rateLimit.resetAtIso, limit: rateLimit.limit }
+    );
+  }
+
+  const quota = await checkMonthlyAiQuota({
+    userId: user.id,
+    planTier,
+    unlimitedForPro: false
+  });
+  if (!quota.allowed) {
+    throw new AppError(
+      'QUOTA_EXCEEDED',
+      429,
+      `Monthly AI quota reached (${quota.used}/${quota.limit}). Upgrade to Staff Max in /pricing for 2,500 monthly messages.`,
+      {
+        used: quota.used,
+        limit: quota.limit,
+        resetsAt: quota.resetsAtIso
+      }
+    );
+  }
+
+  const chapterRows = await db
+    .select({
+      id: chapters.id,
+      title: chapters.title,
+      contentMd: chapters.contentMd
+    })
+    .from(chapters)
+    .where(and(eq(chapters.id, body.chapterId), eq(chapters.courseId, course.id)))
+    .limit(1);
+
+  const chapter = chapterRows[0];
+  if (!chapter) {
+    throw new AppError('NOT_FOUND', 404, 'Chapter not found');
+  }
+
+  const model =
+    planTier === 'MAX' && env.OPENROUTER_MAX_CHAT_MODEL
+      ? env.OPENROUTER_MAX_CHAT_MODEL
+      : env.OPENROUTER_CHAT_MODEL;
+
+  const generated = await generateChapterSummary({
+    apiKey: env.OPENROUTER_API_KEY,
+    model,
+    appUrl: env.NEXT_PUBLIC_APP_URL,
+    courseTitle: course.title,
+    chapterTitle: chapter.title,
+    chapterContent: chapter.contentMd
+  });
+
+  await db.insert(aiUsageLogs).values({
+    userId: user.id,
+    courseId: course.id,
+    chapterId: chapter.id,
+    actionType: 'CHAPTER_SUMMARY',
+    model: generated.model,
+    promptTokens: generated.promptTokens,
+    completionTokens: generated.completionTokens,
+    costUsd: generated.costUsd
+  });
+
+  await incrementMonthlyAiQuota(user.id);
+
+  return c.json({
+    summary: generated.summary,
+    planTier,
+    canExport: canExportStudyNotes(planTier),
+    usage: {
+      model: generated.model,
+      promptTokens: generated.promptTokens,
+      completionTokens: generated.completionTokens,
+      costUsd: generated.costUsd
+    }
+  });
+});
+
+
+aiRoutes.post('/summary', async (c) => {
+  const user = getAuthenticatedUser(c);
+  const body = await parseJsonBody(c, chapterSummaryRequestSchema);
+
+  const course = await assertCourseAiAccess({
+    userId: user.id,
+    userRole: user.role,
+    courseId: body.courseId
+  });
+
+  const planTier = await getFreshUserPlanTier(user.id);
+  if (!canUseChapterSummary(planTier)) {
+    throw new AppError(
+      'FORBIDDEN',
+      403,
+      'Chapter Executive Briefs require Builder Pro or Staff Max. Upgrade your plan in /pricing to unlock one-click summaries.',
+      { requiredPlan: 'PRO' }
+    );
+  }
+
+  const rateLimit = await checkAiRateLimit(user.id, planTier);
+  if (!rateLimit.allowed) {
+    throw new AppError(
+      'RATE_LIMITED',
+      429,
+      `Rate limit exceeded (${rateLimit.limit} requests/minute). Try again after ${rateLimit.resetAtIso}.`,
+      { resetAt: rateLimit.resetAtIso, limit: rateLimit.limit }
+    );
+  }
+
+  const quota = await checkMonthlyAiQuota({
+    userId: user.id,
+    planTier,
+    unlimitedForPro: false
+  });
+  if (!quota.allowed) {
+    throw new AppError(
+      'QUOTA_EXCEEDED',
+      429,
+      `Monthly AI quota reached (${quota.used}/${quota.limit}). Upgrade to Staff Max in /pricing for 2,500 monthly messages.`,
+      {
+        used: quota.used,
+        limit: quota.limit,
+        resetsAt: quota.resetsAtIso
+      }
+    );
+  }
+
+  const chapterRows = await db
+    .select({
+      id: chapters.id,
+      title: chapters.title,
+      contentMd: chapters.contentMd
+    })
+    .from(chapters)
+    .where(and(eq(chapters.id, body.chapterId), eq(chapters.courseId, course.id)))
+    .limit(1);
+
+  const chapter = chapterRows[0];
+  if (!chapter) {
+    throw new AppError('NOT_FOUND', 404, 'Chapter not found');
+  }
+
+  const model =
+    planTier === 'MAX' && env.OPENROUTER_MAX_CHAT_MODEL
+      ? env.OPENROUTER_MAX_CHAT_MODEL
+      : env.OPENROUTER_CHAT_MODEL;
+
+  const generated = await generateChapterSummary({
+    apiKey: env.OPENROUTER_API_KEY,
+    model,
+    appUrl: env.NEXT_PUBLIC_APP_URL,
+    courseTitle: course.title,
+    chapterTitle: chapter.title,
+    chapterContent: chapter.contentMd
+  });
+
+  await db.insert(aiUsageLogs).values({
+    userId: user.id,
+    courseId: course.id,
+    chapterId: chapter.id,
+    actionType: 'CHAPTER_SUMMARY',
+    model: generated.model,
+    promptTokens: generated.promptTokens,
+    completionTokens: generated.completionTokens,
+    costUsd: generated.costUsd
+  });
+
+  await incrementMonthlyAiQuota(user.id);
+
+  return c.json({
+    summary: generated.summary,
+    planTier,
+    canExport: canExportStudyNotes(planTier),
     usage: {
       model: generated.model,
       promptTokens: generated.promptTokens,

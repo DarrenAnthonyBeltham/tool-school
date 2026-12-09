@@ -1,17 +1,31 @@
 import { aiUsageLogs, courses, enrollments, orders, users } from '@tool-school/db';
-import { AppError } from '@tool-school/shared';
+import {
+  AppError,
+  calculateOrderFees,
+  changeSubscriptionSchema,
+  formatSubscriptionOrderLabel,
+  getOrderTypeForPlanTier,
+  isSubscriptionOrderType,
+  resolvePlanTierFromOrder
+} from '@tool-school/shared';
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../env';
 import { db } from '../lib/db';
 import { generateInvoicePdfBuffer } from '../lib/invoice-pdf';
-import { parseUuidParam } from '../lib/validation';
+import { getPaymentProvider } from '../lib/payments';
+import {
+  getApiPlanCatalog,
+  getApiPlanComparisonRows,
+  getApiPlanDefinition,
+  getApiPlanPriceIdr
+} from '../lib/plans';
+import { invalidateUserBillingCaches } from '../lib/redis';
+import { parseJsonBody, parseUuidParam } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
 import type { AppBindings } from '../types';
 
 export const billingRoutes = new Hono<AppBindings>();
-
-billingRoutes.use('*', requireAuth);
 
 function getMonthRangeUtc(now = new Date()): { start: Date; nextReset: Date } {
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
@@ -21,13 +35,23 @@ function getMonthRangeUtc(now = new Date()): { start: Date; nextReset: Date } {
   return { start, nextReset };
 }
 
-billingRoutes.get('/overview', async (c) => {
+billingRoutes.get('/plans', async (c) => {
+  return c.json({
+    plans: getApiPlanCatalog(),
+    comparisonRows: getApiPlanComparisonRows()
+  });
+});
+
+billingRoutes.get('/overview', requireAuth, async (c) => {
   const user = getAuthenticatedUser(c);
   const { start, nextReset } = getMonthRangeUtc();
 
   const [freshUserRows, ownedCourses, orderHistory, usageRows] = await Promise.all([
     db
-      .select({ planTier: users.planTier })
+      .select({
+        planTier: users.planTier,
+        planBillingCycle: users.planBillingCycle
+      })
       .from(users)
       .where(eq(users.id, user.id))
       .limit(1),
@@ -52,6 +76,8 @@ billingRoutes.get('/overview', async (c) => {
         courseId: orders.courseId,
         courseTitle: courses.title,
         courseSlug: courses.slug,
+        targetPlanTier: orders.targetPlanTier,
+        billingCycle: orders.billingCycle,
         amountIdr: orders.amountIdr,
         platformFeeIdr: orders.platformFeeIdr,
         creatorNetIdr: orders.creatorNetIdr,
@@ -68,6 +94,8 @@ billingRoutes.get('/overview', async (c) => {
     db
       .select({
         messagesUsed: sql<number>`count(*)::int`,
+        quizzesUsed: sql<number>`count(*) filter (where ${aiUsageLogs.actionType} = 'AUTO_QUIZ')::int`,
+        summariesUsed: sql<number>`count(*) filter (where ${aiUsageLogs.actionType} = 'CHAPTER_SUMMARY')::int`,
         promptTokens: sql<number>`coalesce(sum(${aiUsageLogs.promptTokens}), 0)::int`,
         completionTokens: sql<number>`coalesce(sum(${aiUsageLogs.completionTokens}), 0)::int`
       })
@@ -76,13 +104,14 @@ billingRoutes.get('/overview', async (c) => {
   ]);
 
   const planTier = freshUserRows[0]?.planTier ?? user.planTier;
-  const monthlyMessageLimit =
-    planTier === 'PRO'
-      ? env.AI_PRO_MONTHLY_MESSAGE_LIMIT
-      : env.AI_FREE_MONTHLY_MESSAGE_LIMIT;
+  const billingCycle = freshUserRows[0]?.planBillingCycle ?? 'MONTHLY';
+  const plans = getApiPlanCatalog();
+  const activePlan = getApiPlanDefinition(planTier);
 
   const usage = usageRows[0] ?? {
     messagesUsed: 0,
+    quizzesUsed: 0,
+    summariesUsed: 0,
     promptTokens: 0,
     completionTokens: 0
   };
@@ -90,11 +119,19 @@ billingRoutes.get('/overview', async (c) => {
   return c.json({
     subscription: {
       planTier,
-      aiProPriceIdr: env.AI_PRO_PRICE_IDR
+      billingCycle,
+      aiProPriceIdr: env.AI_PRO_PRICE_IDR,
+      aiMaxPriceIdr: env.AI_MAX_PRICE_IDR,
+      activePlan,
+      entitlements: activePlan.entitlements,
+      plans
     },
     quota: {
       messagesUsed: usage.messagesUsed,
-      monthlyMessageLimit,
+      monthlyMessageLimit: activePlan.entitlements.monthlyMessageLimit,
+      quizzesUsed: usage.quizzesUsed,
+      monthlyQuizLimit: activePlan.entitlements.monthlyQuizLimit,
+      summariesUsed: usage.summariesUsed,
       totalTokensUsed: usage.promptTokens + usage.completionTokens,
       resetsAt: nextReset.toISOString()
     },
@@ -103,7 +140,122 @@ billingRoutes.get('/overview', async (c) => {
   });
 });
 
-billingRoutes.get('/orders/:orderId/invoice', async (c) => {
+billingRoutes.post('/subscription/change', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  const body = await parseJsonBody(c, changeSubscriptionSchema);
+
+  const freshUserRows = await db
+    .select({
+      planTier: users.planTier,
+      planBillingCycle: users.planBillingCycle
+    })
+    .from(users)
+    .where(eq(users.id, user.id))
+    .limit(1);
+
+  const currentTier = freshUserRows[0]?.planTier ?? user.planTier;
+  const currentCycle = freshUserRows[0]?.planBillingCycle ?? 'MONTHLY';
+
+  if (body.targetPlanTier === 'FREE') {
+    if (currentTier === 'FREE') {
+      throw new AppError('CONFLICT', 409, 'Your account is already on the Starter plan');
+    }
+
+    await db
+      .update(users)
+      .set({
+        planTier: 'FREE',
+        planBillingCycle: 'MONTHLY',
+        updatedAt: new Date()
+      })
+      .where(eq(users.id, user.id));
+
+    await invalidateUserBillingCaches(user.id, null);
+
+    return c.json({
+      mode: 'UPDATED',
+      planTier: 'FREE',
+      billingCycle: 'MONTHLY'
+    });
+  }
+
+  const targetCycle = body.billingCycle ?? 'MONTHLY';
+  if (currentTier === body.targetPlanTier && currentCycle === targetCycle) {
+    throw new AppError(
+      'CONFLICT',
+      409,
+      `Your account is already active on ${formatSubscriptionOrderLabel(getOrderTypeForPlanTier(body.targetPlanTier), body.targetPlanTier, targetCycle)}`
+    );
+  }
+
+  const provider = getPaymentProvider();
+  const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
+  const orderType = getOrderTypeForPlanTier(body.targetPlanTier);
+  const amountIdr = getApiPlanPriceIdr(body.targetPlanTier, targetCycle);
+  const itemName = formatSubscriptionOrderLabel(orderType, body.targetPlanTier, targetCycle);
+  const fees = calculateOrderFees(amountIdr, orderType, env.PLATFORM_FEE_PERCENT);
+
+  const insertedRows = await db
+    .insert(orders)
+    .values({
+      userId: user.id,
+      courseId: null,
+      orderType,
+      targetPlanTier: body.targetPlanTier,
+      billingCycle: targetCycle,
+      amountIdr: fees.amountIdr,
+      platformFeeIdr: fees.platformFeeIdr,
+      creatorNetIdr: fees.creatorNetIdr,
+      status: 'PENDING',
+      provider: provider.name
+    })
+    .returning();
+
+  const order = insertedRows[0];
+  if (!order) {
+    throw new AppError('INTERNAL_ERROR', 500, 'Failed to create subscription order');
+  }
+
+  const session = await provider.createCheckoutSession({
+    orderId: order.id,
+    userId: user.id,
+    userEmail: user.email,
+    userName: user.name,
+    orderType,
+    courseId: null,
+    targetPlanTier: body.targetPlanTier,
+    billingCycle: targetCycle,
+    itemName,
+    amountIdr: fees.amountIdr,
+    successUrl: `${appUrl}/billing?payment=success&orderId=${order.id}`,
+    cancelUrl: `${appUrl}/billing`
+  });
+
+  await db
+    .update(orders)
+    .set({ providerRef: session.providerRef })
+    .where(eq(orders.id, order.id));
+
+  return c.json(
+    {
+      mode: session.mode,
+      order: {
+        id: order.id,
+        orderType: order.orderType,
+        targetPlanTier: order.targetPlanTier,
+        billingCycle: order.billingCycle,
+        amountIdr: order.amountIdr,
+        status: order.status,
+        provider: order.provider,
+        providerRef: session.providerRef
+      },
+      checkoutUrl: session.checkoutUrl
+    },
+    201
+  );
+});
+
+billingRoutes.get('/orders/:orderId/invoice', requireAuth, async (c) => {
   const user = getAuthenticatedUser(c);
   const orderId = parseUuidParam(c.req.param('orderId'), 'orderId');
 
@@ -142,7 +294,11 @@ billingRoutes.get('/orders/:orderId/invoice', async (c) => {
   const itemTitle =
     record.order.orderType === 'COURSE_PURCHASE'
       ? (record.courseTitle ?? 'Tool School Course')
-      : 'Tool School AI Pro Subscription (Monthly)';
+      : formatSubscriptionOrderLabel(
+          record.order.orderType,
+          record.order.targetPlanTier,
+          record.order.billingCycle
+        );
 
   const pdfBuffer = await generateInvoicePdfBuffer({
     invoiceNumber,
@@ -150,6 +306,8 @@ billingRoutes.get('/orders/:orderId/invoice', async (c) => {
     customerName: record.customerName,
     customerEmail: record.customerEmail,
     orderType: record.order.orderType,
+    targetPlanTier: record.order.targetPlanTier,
+    billingCycle: record.order.billingCycle,
     itemTitle,
     amountIdr: record.order.amountIdr,
     platformFeeIdr: record.order.platformFeeIdr,
@@ -169,7 +327,7 @@ billingRoutes.get('/orders/:orderId/invoice', async (c) => {
   });
 });
 
-billingRoutes.post('/orders/:orderId/verify', async (c) => {
+billingRoutes.post('/orders/:orderId/verify', requireAuth, async (c) => {
   const user = getAuthenticatedUser(c);
   const orderId = parseUuidParam(c.req.param('orderId'), 'orderId');
 
@@ -194,8 +352,72 @@ billingRoutes.post('/orders/:orderId/verify', async (c) => {
   }
 
   let currentStatus = record.order.status;
+  const isPlaceholderProvider =
+    record.order.providerRef?.startsWith('midtrans-sim-') ||
+    record.order.providerRef?.startsWith('stripe-sim-');
 
-  if (currentStatus === 'PENDING' && env.MIDTRANS_SERVER_KEY) {
+  const settleOrder = async (providerRef: string | null) => {
+    const now = new Date();
+    await db.transaction(async (tx) => {
+      await tx
+        .update(orders)
+        .set({
+          status: 'PAID',
+          paidAt: now,
+          providerRef: providerRef ?? record.order.providerRef
+        })
+        .where(eq(orders.id, orderId));
+
+      if (record.order.orderType === 'COURSE_PURCHASE' && record.order.courseId) {
+        const existing = await tx
+          .select({ id: enrollments.id })
+          .from(enrollments)
+          .where(
+            and(
+              eq(enrollments.userId, record.order.userId),
+              eq(enrollments.courseId, record.order.courseId)
+            )
+          )
+          .limit(1);
+
+        if (existing[0]) {
+          await tx
+            .update(enrollments)
+            .set({ status: 'ACTIVE', enrolledAt: now })
+            .where(eq(enrollments.id, existing[0].id));
+        } else {
+          await tx.insert(enrollments).values({
+            userId: record.order.userId,
+            courseId: record.order.courseId,
+            status: 'ACTIVE',
+            enrolledAt: now
+          });
+        }
+      } else if (isSubscriptionOrderType(record.order.orderType)) {
+        const resolvedTier =
+          resolvePlanTierFromOrder(record.order.orderType, record.order.targetPlanTier) ?? 'PRO';
+        await tx
+          .update(users)
+          .set({
+            planTier: resolvedTier,
+            planBillingCycle: record.order.billingCycle ?? 'MONTHLY',
+            updatedAt: now
+          })
+          .where(eq(users.id, record.order.userId));
+      }
+    });
+
+    await invalidateUserBillingCaches(record.order.userId, record.order.courseId);
+    currentStatus = 'PAID';
+  };
+
+  if (currentStatus === 'PENDING' && isPlaceholderProvider) {
+    await settleOrder(record.order.providerRef);
+  } else if (
+    currentStatus === 'PENDING' &&
+    env.MIDTRANS_SERVER_KEY &&
+    !env.MIDTRANS_SERVER_KEY.includes('replace-me')
+  ) {
     const midtransBaseUrl = env.MIDTRANS_IS_PRODUCTION
       ? 'https://api.midtrans.com'
       : 'https://api.sandbox.midtrans.com';
@@ -220,51 +442,7 @@ billingRoutes.post('/orders/:orderId/verify', async (c) => {
         (payload.transaction_status === 'capture' && payload.fraud_status !== 'challenge');
 
       if (isSettled) {
-        const now = new Date();
-        await db.transaction(async (tx) => {
-          await tx
-            .update(orders)
-            .set({
-              status: 'PAID',
-              paidAt: now,
-              providerRef: payload.transaction_id ?? record.order.providerRef
-            })
-            .where(eq(orders.id, orderId));
-
-          if (record.order.orderType === 'COURSE_PURCHASE' && record.order.courseId) {
-            const existing = await tx
-              .select({ id: enrollments.id })
-              .from(enrollments)
-              .where(
-                and(
-                  eq(enrollments.userId, record.order.userId),
-                  eq(enrollments.courseId, record.order.courseId)
-                )
-              )
-              .limit(1);
-
-            if (existing[0]) {
-              await tx
-                .update(enrollments)
-                .set({ status: 'ACTIVE', enrolledAt: now })
-                .where(eq(enrollments.id, existing[0].id));
-            } else {
-              await tx.insert(enrollments).values({
-                userId: record.order.userId,
-                courseId: record.order.courseId,
-                status: 'ACTIVE',
-                enrolledAt: now
-              });
-            }
-          } else if (record.order.orderType !== 'COURSE_PURCHASE') {
-            await tx
-              .update(users)
-              .set({ planTier: 'PRO' })
-              .where(eq(users.id, record.order.userId));
-          }
-        });
-
-        currentStatus = 'PAID';
+        await settleOrder(payload.transaction_id ?? record.order.providerRef);
       }
     }
   }
@@ -273,6 +451,11 @@ billingRoutes.post('/orders/:orderId/verify', async (c) => {
     orderId: record.order.id,
     status: currentStatus,
     orderType: record.order.orderType,
+    targetPlanTier: resolvePlanTierFromOrder(
+      record.order.orderType,
+      record.order.targetPlanTier
+    ),
+    billingCycle: record.order.billingCycle,
     courseSlug: record.courseSlug,
     courseTitle: record.courseTitle
   });

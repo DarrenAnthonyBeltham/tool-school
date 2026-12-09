@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { aiStudyModeSchema, quizDifficultySchema } from '../enums';
 
 export const aiChatMessageSchema = z.object({
   id: z.string().optional(),
@@ -11,6 +12,7 @@ export type AiChatMessage = z.infer<typeof aiChatMessageSchema>;
 export const aiTutorRequestSchema = z.object({
   courseId: z.string().uuid(),
   chapterId: z.string().uuid().nullable().optional(),
+  studyMode: aiStudyModeSchema.optional().default('STANDARD'),
   messages: z.array(aiChatMessageSchema).min(1).max(30)
 });
 
@@ -18,10 +20,29 @@ export type AiTutorRequest = z.infer<typeof aiTutorRequestSchema>;
 
 export const autoQuizRequestSchema = z.object({
   courseId: z.string().uuid(),
-  chapterId: z.string().uuid()
+  chapterId: z.string().uuid(),
+  difficulty: quizDifficultySchema.optional().default('STANDARD')
 });
 
 export type AutoQuizRequest = z.infer<typeof autoQuizRequestSchema>;
+
+export const chapterSummaryRequestSchema = z.object({
+  courseId: z.string().uuid(),
+  chapterId: z.string().uuid()
+});
+
+export type ChapterSummaryRequest = z.infer<typeof chapterSummaryRequestSchema>;
+
+export const chapterSummaryPayloadSchema = z.object({
+  chapterTitle: z.string().min(1),
+  tldr: z.string().min(20),
+  keyTakeaways: z.array(z.string().min(10)).min(3).max(6),
+  mentalModels: z.array(z.string().min(10)).min(2).max(4),
+  productionGotchas: z.array(z.string().min(10)).min(2).max(4),
+  reviewQuestions: z.array(z.string().min(10)).min(2).max(4)
+});
+
+export type ChapterSummaryPayload = z.infer<typeof chapterSummaryPayloadSchema>;
 
 export const quizQuestionSchema = z.object({
   id: z.string().min(1),

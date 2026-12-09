@@ -1,15 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { courses, enrollments, orders } from '@tool-school/db';
+import { courses, enrollments, orders, users } from '@tool-school/db';
 import {
   AppError,
   calculateOrderFees,
-  checkoutRequestSchema
+  checkoutRequestSchema,
+  formatSubscriptionOrderLabel,
+  getOrderTypeForPlanTier,
+  type BillingCycle,
+  type OrderType,
+  type PlanTier
 } from '@tool-school/shared';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../env';
 import { db } from '../lib/db';
 import { getPaymentProvider } from '../lib/payments';
+import { getApiPlanPriceIdr } from '../lib/plans';
 import { parseJsonBody } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
 import type { AppBindings } from '../types';
@@ -23,7 +29,10 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
   const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
 
   let courseId: string | null = null;
-  let itemName = 'Tool School AI Pro (Monthly Subscription)';
+  let resolvedOrderType: OrderType = body.orderType;
+  let targetPlanTier: PlanTier | null = null;
+  let billingCycle: BillingCycle | null = null;
+  let itemName = 'Tool School AI Pro (Monthly)';
   let amountIdr = env.AI_PRO_PRICE_IDR;
 
   if (body.orderType === 'COURSE_PURCHASE') {
@@ -131,6 +140,8 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
             id: freeOrder.id,
             orderType: freeOrder.orderType,
             courseId: freeOrder.courseId,
+            targetPlanTier: freeOrder.targetPlanTier,
+            billingCycle: freeOrder.billingCycle,
             amountIdr: freeOrder.amountIdr,
             platformFeeIdr: freeOrder.platformFeeIdr,
             creatorNetIdr: freeOrder.creatorNetIdr,
@@ -148,18 +159,49 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
     courseId = course.id;
     itemName = course.title;
     amountIdr = course.priceIdr;
-  } else if (user.planTier === 'PRO') {
-    throw new AppError('CONFLICT', 409, 'Your account is already on the AI Pro plan');
+  } else {
+    const resolvedTier: 'PRO' | 'MAX' =
+      body.targetPlanTier ??
+      (body.orderType === 'AI_MAX_SUBSCRIPTION' ? 'MAX' : 'PRO');
+    const resolvedCycle: BillingCycle = body.billingCycle ?? 'MONTHLY';
+
+    const freshUserRows = await db
+      .select({
+        planTier: users.planTier,
+        planBillingCycle: users.planBillingCycle
+      })
+      .from(users)
+      .where(eq(users.id, user.id))
+      .limit(1);
+
+    const currentTier = freshUserRows[0]?.planTier ?? user.planTier;
+    const currentCycle = freshUserRows[0]?.planBillingCycle ?? 'MONTHLY';
+
+    if (currentTier === resolvedTier && currentCycle === resolvedCycle) {
+      throw new AppError(
+        'CONFLICT',
+        409,
+        `Your account is already active on ${formatSubscriptionOrderLabel(getOrderTypeForPlanTier(resolvedTier), resolvedTier, resolvedCycle)}`
+      );
+    }
+
+    resolvedOrderType = getOrderTypeForPlanTier(resolvedTier);
+    targetPlanTier = resolvedTier;
+    billingCycle = resolvedCycle;
+    amountIdr = getApiPlanPriceIdr(resolvedTier, resolvedCycle);
+    itemName = formatSubscriptionOrderLabel(resolvedOrderType, resolvedTier, resolvedCycle);
   }
 
-  const fees = calculateOrderFees(amountIdr, body.orderType, env.PLATFORM_FEE_PERCENT);
+  const fees = calculateOrderFees(amountIdr, resolvedOrderType, env.PLATFORM_FEE_PERCENT);
 
   const insertedRows = await db
     .insert(orders)
     .values({
       userId: user.id,
       courseId,
-      orderType: body.orderType,
+      orderType: resolvedOrderType,
+      targetPlanTier,
+      billingCycle,
       amountIdr: fees.amountIdr,
       platformFeeIdr: fees.platformFeeIdr,
       creatorNetIdr: fees.creatorNetIdr,
@@ -178,8 +220,10 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
     userId: user.id,
     userEmail: user.email,
     userName: user.name,
-    orderType: body.orderType,
+    orderType: resolvedOrderType,
     courseId,
+    targetPlanTier,
+    billingCycle,
     itemName,
     amountIdr: fees.amountIdr,
     successUrl: `${appUrl}/billing?payment=success&orderId=${order.id}`,
@@ -197,6 +241,8 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
         id: order.id,
         orderType: order.orderType,
         courseId: order.courseId,
+        targetPlanTier: order.targetPlanTier,
+        billingCycle: order.billingCycle,
         amountIdr: order.amountIdr,
         platformFeeIdr: order.platformFeeIdr,
         creatorNetIdr: order.creatorNetIdr,

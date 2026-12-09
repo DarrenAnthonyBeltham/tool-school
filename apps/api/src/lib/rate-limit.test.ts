@@ -95,9 +95,21 @@ describe('Monthly AI quota metering', () => {
       used: 600,
       freeLimit: 20,
       proLimit: 500,
+      maxLimit: 2500,
       unlimitedForPro: true,
       resetsAtIso: '2027-01-01T00:00:00.000Z'
     });
     expect(proQuiz.allowed).toBe(true);
+
+    const maxChat = evaluateMonthlyQuota({
+      planTier: 'MAX',
+      used: 2499,
+      freeLimit: 20,
+      proLimit: 500,
+      maxLimit: 2500,
+      resetsAtIso: '2027-01-01T00:00:00.000Z'
+    });
+    expect(maxChat.allowed).toBe(true);
+    expect(maxChat.remaining).toBe(1);
   });
 });

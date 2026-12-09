@@ -1,10 +1,14 @@
 import type {
+  BillingCycle,
   ChapterIndexStatus,
   CourseLevel,
   CourseStatus,
   OrderStatus,
   OrderType,
   PaymentProviderName,
+  PlanComparisonRow,
+  PlanDefinition,
+  PlanEntitlements,
   PlanTier,
   SessionUser
 } from '@tool-school/shared';
@@ -137,6 +141,11 @@ export interface LearnWorkspaceResponse {
     creatorId: string;
   };
   hasActiveEnrollment: boolean;
+  viewerPlan?: {
+    planTier: PlanTier;
+    planName: string;
+    entitlements: PlanEntitlements;
+  };
   progress: {
     completedCount: number;
     totalCount: number;
@@ -149,14 +158,27 @@ export interface SessionMeResponse {
   user: SessionUser;
 }
 
+export interface BillingPlansResponse {
+  plans: PlanDefinition[];
+  comparisonRows: PlanComparisonRow[];
+}
+
 export interface BillingOverviewResponse {
   subscription: {
     planTier: PlanTier;
+    billingCycle: BillingCycle;
     aiProPriceIdr: number;
+    aiMaxPriceIdr: number;
+    activePlan: PlanDefinition;
+    entitlements: PlanEntitlements;
+    plans: PlanDefinition[];
   };
   quota: {
     messagesUsed: number;
     monthlyMessageLimit: number;
+    quizzesUsed: number;
+    monthlyQuizLimit: number | null;
+    summariesUsed: number;
     totalTokensUsed: number;
     resetsAt: string;
   };
@@ -175,6 +197,8 @@ export interface BillingOverviewResponse {
     courseId: string | null;
     courseTitle: string | null;
     courseSlug: string | null;
+    targetPlanTier: PlanTier | null;
+    billingCycle: BillingCycle | null;
     amountIdr: number;
     platformFeeIdr: number;
     creatorNetIdr: number;
@@ -191,6 +215,8 @@ export interface CheckoutResponse {
     id: string;
     orderType: OrderType;
     courseId: string | null;
+    targetPlanTier?: PlanTier | null;
+    billingCycle?: BillingCycle | null;
     amountIdr: number;
     platformFeeIdr: number;
     creatorNetIdr: number;
@@ -199,5 +225,22 @@ export interface CheckoutResponse {
     providerRef: string;
   };
   checkoutUrl: string;
-  mode: 'LIVE_SANDBOX' | 'LOCAL_SIMULATION';
+  mode: 'LIVE_SANDBOX' | 'LOCAL_SIMULATION' | 'free';
+}
+
+export interface SubscriptionChangeResponse {
+  mode: 'UPDATED' | 'LIVE_SANDBOX' | 'LOCAL_SIMULATION';
+  planTier?: PlanTier;
+  billingCycle?: BillingCycle;
+  checkoutUrl?: string;
+  order?: {
+    id: string;
+    orderType: OrderType;
+    targetPlanTier: PlanTier | null;
+    billingCycle: BillingCycle | null;
+    amountIdr: number;
+    status: OrderStatus;
+    provider: PaymentProviderName;
+    providerRef: string;
+  };
 }

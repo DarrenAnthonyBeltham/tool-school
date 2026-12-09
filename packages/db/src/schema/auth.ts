@@ -1,5 +1,5 @@
 import { boolean, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { planTierEnum, userRoleEnum } from './enums';
+import { billingCycleEnum, planTierEnum, userRoleEnum } from './enums';
 
 export const users = pgTable('users', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -9,6 +9,7 @@ export const users = pgTable('users', {
   avatarUrl: text('avatar_url'),
   role: userRoleEnum('role').notNull().default('STUDENT'),
   planTier: planTierEnum('plan_tier').notNull().default('FREE'),
+  planBillingCycle: billingCycleEnum('plan_billing_cycle').notNull().default('MONTHLY'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });

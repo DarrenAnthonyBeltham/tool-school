@@ -1,6 +1,11 @@
 'use client';
 
-import type { AutoQuizPayload } from '@tool-school/shared';
+import {
+  canUseQuizDifficulty,
+  type AutoQuizPayload,
+  type PlanTier,
+  type QuizDifficulty
+} from '@tool-school/shared';
 import {
   Badge,
   Button,
@@ -20,15 +25,18 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Loader2,
+  Lock,
   RotateCcw,
   Sparkles,
   XCircle
 } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { apiClientFetch, ClientApiError } from '@/lib/api-client';
 
 interface AutoQuizApiResponse {
   quiz: AutoQuizPayload;
+  difficulty: QuizDifficulty;
   usage: {
     model: string;
     promptTokens: number;
@@ -39,20 +47,34 @@ interface AutoQuizApiResponse {
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 
+const DIFFICULTY_OPTIONS: Array<{
+  value: QuizDifficulty;
+  label: string;
+  requiredLabel: string | null;
+}> = [
+  { value: 'STANDARD', label: 'Standard', requiredLabel: null },
+  { value: 'APPLIED', label: 'Applied', requiredLabel: 'PRO' },
+  { value: 'INTERVIEW', label: 'Interview', requiredLabel: 'MAX' }
+];
+
 export function AutoQuizDialog({
   courseId,
   courseSlug,
   chapterId,
   chapterTitle,
+  planTier = 'FREE',
   onScoreSaved
 }: {
   courseId: string;
   courseSlug: string;
   chapterId: string;
   chapterTitle: string;
+  planTier?: PlanTier;
   onScoreSaved: (chapterId: string, score: number) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [difficulty, setDifficulty] = useState<QuizDifficulty>('STANDARD');
+  const [lockedHint, setLockedHint] = useState<string | null>(null);
   const [quiz, setQuiz] = useState<AutoQuizPayload | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selections, setSelections] = useState<Record<string, number>>({});
@@ -67,11 +89,13 @@ export function AutoQuizDialog({
     setSelections({});
     setSubmittedScore(null);
     setErrorMessage(null);
+    setLockedHint(null);
   }, [chapterId]);
 
-  async function generateQuiz() {
+  async function generateQuiz(targetDifficulty: QuizDifficulty = difficulty) {
     setIsGenerating(true);
     setErrorMessage(null);
+    setLockedHint(null);
     setQuiz(null);
     setCurrentIndex(0);
     setSelections({});
@@ -80,7 +104,7 @@ export function AutoQuizDialog({
     try {
       const response = await apiClientFetch<AutoQuizApiResponse>('/api/ai/quiz', {
         method: 'POST',
-        body: JSON.stringify({ courseId, chapterId })
+        body: JSON.stringify({ courseId, chapterId, difficulty: targetDifficulty })
       });
       setQuiz(response.quiz);
     } catch (error) {
@@ -187,6 +211,52 @@ export function AutoQuizDialog({
               {chapterTitle}
             </DialogDescription>
           </DialogHeader>
+
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            {DIFFICULTY_OPTIONS.map((option) => {
+              const unlocked = canUseQuizDifficulty(planTier, option.value);
+              const isSelected = difficulty === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={() => {
+                    if (!unlocked) {
+                      setLockedHint(
+                        `${option.label} difficulty unlocks on ${option.requiredLabel === 'MAX' ? 'Staff Max' : 'Builder Pro'}.`
+                      );
+                      return;
+                    }
+                    setDifficulty(option.value);
+                    void generateQuiz(option.value);
+                  }}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    isSelected
+                      ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-500/40 dark:bg-indigo-500/15 dark:text-indigo-300'
+                      : unlocked
+                        ? 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300'
+                        : 'border-zinc-200/80 bg-zinc-100/70 text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-500'
+                  }`}
+                >
+                  {!unlocked && <Lock className="h-2.5 w-2.5" />}
+                  <span>{option.label}</span>
+                  {!unlocked && option.requiredLabel && (
+                    <span className="font-mono text-[9px]">{option.requiredLabel}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {lockedHint && (
+            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-[11px] text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">
+              <span>{lockedHint}</span>
+              <Link href="/pricing" className="font-semibold underline">
+                Compare Plans
+              </Link>
+            </div>
+          )}
 
           {quiz && (
             <div className="mt-4 space-y-2.5">

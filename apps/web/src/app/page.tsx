@@ -5,11 +5,13 @@ import { apiPublicServerFetch } from '@/lib/api-server';
 import type { CatalogResponse } from '@/lib/api-types';
 import { formatCourseLevel, formatIdr } from '@/lib/format';
 
+export const dynamic = 'force-dynamic';
+
 export default async function HomePage() {
   const catalog = await apiPublicServerFetch<CatalogResponse>('/api/courses?limit=3', {
     revalidate: 120,
     tags: ['courses']
-  });
+  }).catch(() => null);
 
   const featuredCourses = catalog?.items ?? [];
 
@@ -33,6 +35,9 @@ export default async function HomePage() {
             </Link>
           </Button>
           <Button size="lg" variant="outline" asChild>
+            <Link href="/pricing">Explore AI Plans</Link>
+          </Button>
+          <Button size="lg" variant="ghost" asChild>
             <Link href="/studio">Open Creator Studio</Link>
           </Button>
         </div>

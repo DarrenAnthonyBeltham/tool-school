@@ -1,3 +1,4 @@
+import { buildPlanCatalog, getPlanDefinition } from '@tool-school/shared';
 import { notFound, redirect } from 'next/navigation';
 import { BillingPortalClient } from '@/components/billing-portal-client';
 import { apiAuthServerFetch, getServerSession } from '@/lib/api-server';
@@ -24,15 +25,28 @@ export default async function BillingCheckoutCoursePage({
     notFound();
   }
 
+  const fallbackPlan = getPlanDefinition(user.planTier);
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
       <BillingPortalClient
         overview={
           overview ?? {
-            subscription: { planTier: user.planTier, aiProPriceIdr: 149000 },
+            subscription: {
+              planTier: user.planTier,
+              billingCycle: 'MONTHLY',
+              aiProPriceIdr: 149000,
+              aiMaxPriceIdr: 349000,
+              activePlan: fallbackPlan,
+              entitlements: fallbackPlan.entitlements,
+              plans: buildPlanCatalog()
+            },
             quota: {
               messagesUsed: 0,
-              monthlyMessageLimit: user.planTier === 'PRO' ? 500 : 20,
+              monthlyMessageLimit: fallbackPlan.entitlements.monthlyMessageLimit,
+              quizzesUsed: 0,
+              monthlyQuizLimit: fallbackPlan.entitlements.monthlyQuizLimit,
+              summariesUsed: 0,
               totalTokensUsed: 0,
               resetsAt: new Date().toISOString()
             },

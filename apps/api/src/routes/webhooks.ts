@@ -8,7 +8,9 @@ import {
 } from '@tool-school/db';
 import {
   AppError,
+  isSubscriptionOrderType,
   paymentProviderSchema,
+  resolvePlanTierFromOrder,
   webhookProviderQuerySchema,
   type PaymentProviderName
 } from '@tool-school/shared';
@@ -148,11 +150,14 @@ webhookRoutes.post('/payment', async (c) => {
             })
             .onConflictDoNothing({ target: creatorPayoutLedger.orderId });
         }
-      } else if (order.orderType === 'AI_PRO_SUBSCRIPTION') {
+      } else if (isSubscriptionOrderType(order.orderType)) {
+        const resolvedTier =
+          resolvePlanTierFromOrder(order.orderType, order.targetPlanTier) ?? 'PRO';
         await tx
           .update(users)
           .set({
-            planTier: 'PRO',
+            planTier: resolvedTier,
+            planBillingCycle: order.billingCycle ?? 'MONTHLY',
             updatedAt: paidAt
           })
           .where(eq(users.id, order.userId));

@@ -33,7 +33,9 @@ export function createApp() {
         'X-RateLimit-Remaining',
         'X-RateLimit-Reset',
         'X-Quota-Remaining',
-        'X-Quota-Reset'
+        'X-Quota-Reset',
+        'X-Plan-Tier',
+        'X-Rag-TopK'
       ],
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       credentials: true

@@ -4,6 +4,7 @@ import type { PlanTier } from '@tool-school/shared';
 import { and, eq, gte, sql } from 'drizzle-orm';
 import { env } from '../env';
 import { db } from './db';
+import { getApiPlanDefinition } from './plans';
 import {
   getCurrentYearMonth,
   getMonthlyQuotaCacheKey,
@@ -81,11 +82,16 @@ export async function consumeSlidingWindowRateLimit(params: {
   };
 }
 
-export async function checkAiRateLimit(userId: string): Promise<SlidingWindowResult> {
+export async function checkAiRateLimit(
+  userId: string,
+  planTier: PlanTier = 'FREE'
+): Promise<SlidingWindowResult> {
+  const planLimit = getApiPlanDefinition(planTier).entitlements.rateLimitPerMinute;
+  const limit = Math.max(env.AI_RATE_LIMIT_PER_MINUTE, planLimit);
   return consumeSlidingWindowRateLimit({
     client: redis,
     key: `ts:rl:ai:${userId}`,
-    limit: env.AI_RATE_LIMIT_PER_MINUTE,
+    limit,
     windowMs: 60_000
   });
 }
@@ -96,6 +102,15 @@ export interface MonthlyQuotaResult {
   used: number;
   limit: number;
   remaining: number;
+  resetsAtIso: string;
+}
+
+export interface MonthlyQuizQuotaResult {
+  allowed: boolean;
+  planTier: PlanTier;
+  used: number;
+  limit: number | null;
+  remaining: number | null;
   resetsAtIso: string;
 }
 
@@ -120,11 +135,18 @@ export function evaluateMonthlyQuota(params: {
   used: number;
   freeLimit: number;
   proLimit: number;
+  maxLimit?: number;
   unlimitedForPro?: boolean;
   resetsAtIso: string;
 }): MonthlyQuotaResult {
-  const limit = params.planTier === 'PRO' ? params.proLimit : params.freeLimit;
-  if (params.planTier === 'PRO' && params.unlimitedForPro) {
+  const limit =
+    params.planTier === 'MAX'
+      ? (params.maxLimit ?? 2500)
+      : params.planTier === 'PRO'
+        ? params.proLimit
+        : params.freeLimit;
+
+  if ((params.planTier === 'PRO' || params.planTier === 'MAX') && params.unlimitedForPro) {
     return {
       allowed: true,
       planTier: params.planTier,
@@ -145,8 +167,19 @@ export function evaluateMonthlyQuota(params: {
   };
 }
 
+export async function getFreshUserPlanTier(userId: string): Promise<PlanTier> {
+  const userRows = await db
+    .select({ planTier: users.planTier })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  return userRows[0]?.planTier ?? 'FREE';
+}
+
 export async function checkMonthlyAiQuota(params: {
   userId: string;
+  planTier?: PlanTier;
   unlimitedForPro?: boolean;
 }): Promise<MonthlyQuotaResult> {
   const now = new Date();
@@ -154,13 +187,7 @@ export async function checkMonthlyAiQuota(params: {
   const yearMonth = getCurrentYearMonth(now);
   const quotaKey = getMonthlyQuotaCacheKey(params.userId, yearMonth);
 
-  const userRows = await db
-    .select({ planTier: users.planTier })
-    .from(users)
-    .where(eq(users.id, params.userId))
-    .limit(1);
-
-  const planTier: PlanTier = userRows[0]?.planTier ?? 'FREE';
+  const planTier = params.planTier ?? (await getFreshUserPlanTier(params.userId));
 
   let usedCount: number | null = null;
   try {
@@ -191,6 +218,7 @@ export async function checkMonthlyAiQuota(params: {
         used: usedCount,
         freeLimit: env.AI_FREE_MONTHLY_MESSAGE_LIMIT,
         proLimit: env.AI_PRO_MONTHLY_MESSAGE_LIMIT,
+        maxLimit: env.AI_MAX_MONTHLY_MESSAGE_LIMIT,
         unlimitedForPro: params.unlimitedForPro,
         resetsAtIso: nextReset.toISOString()
       });
@@ -202,15 +230,61 @@ export async function checkMonthlyAiQuota(params: {
     used: usedCount,
     freeLimit: env.AI_FREE_MONTHLY_MESSAGE_LIMIT,
     proLimit: env.AI_PRO_MONTHLY_MESSAGE_LIMIT,
+    maxLimit: env.AI_MAX_MONTHLY_MESSAGE_LIMIT,
     unlimitedForPro: params.unlimitedForPro,
     resetsAtIso: nextReset.toISOString()
   });
 }
 
+export async function checkMonthlyQuizQuota(params: {
+  userId: string;
+  planTier?: PlanTier;
+}): Promise<MonthlyQuizQuotaResult> {
+  const now = new Date();
+  const { start, nextReset } = getMonthBoundariesUtc(now);
+  const planTier = params.planTier ?? (await getFreshUserPlanTier(params.userId));
+  const plan = getApiPlanDefinition(planTier);
+
+  const rows = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(aiUsageLogs)
+    .where(
+      and(
+        eq(aiUsageLogs.userId, params.userId),
+        eq(aiUsageLogs.actionType, 'AUTO_QUIZ'),
+        gte(aiUsageLogs.createdAt, start)
+      )
+    );
+
+  const used = rows[0]?.count ?? 0;
+  const limit = plan.entitlements.monthlyQuizLimit;
+
+  if (limit === null) {
+    return {
+      allowed: true,
+      planTier,
+      used,
+      limit: null,
+      remaining: null,
+      resetsAtIso: nextReset.toISOString()
+    };
+  }
+
+  return {
+    allowed: used < limit,
+    planTier,
+    used,
+    limit,
+    remaining: Math.max(0, limit - used),
+    resetsAtIso: nextReset.toISOString()
+  };
+}
+
 export async function incrementMonthlyAiQuota(userId: string): Promise<void> {
   const now = new Date();
   const { ttlSeconds } = getMonthBoundariesUtc(now);
-  const quotaKey = getMonthlyQuotaCacheKey(userId, getCurrentYearMonth(now));
+  const yearMonth = getCurrentYearMonth(now);
+  const quotaKey = getMonthlyQuotaCacheKey(userId, yearMonth);
 
   try {
     const nextValue = await redis.incr(quotaKey);

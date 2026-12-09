@@ -1,6 +1,11 @@
 'use client';
 
-import type { OrderStatus } from '@tool-school/shared';
+import {
+  buildPlanCatalog,
+  formatSubscriptionOrderLabel,
+  getPlanDefinition,
+  type OrderStatus
+} from '@tool-school/shared';
 import {
   Badge,
   Button,
@@ -16,11 +21,13 @@ import {
   BookOpen,
   CreditCard,
   Download,
+  SlidersHorizontal,
   Sparkles
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { ManagePlanDialog } from '@/components/manage-plan-dialog';
 import { apiClientFetch, ClientApiError, getPublicApiUrl } from '@/lib/api-client';
 import type {
   BillingOverviewResponse,
@@ -54,8 +61,21 @@ export function BillingPortalClient({
 }) {
   const router = useRouter();
   const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const [managePlanOpen, setManagePlanOpen] = useState(false);
   const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const activeTier = overview.subscription.planTier;
+  const activeCycle = overview.subscription.billingCycle ?? 'MONTHLY';
+  const activePlan =
+    overview.subscription.activePlan ?? getPlanDefinition(activeTier);
+  const availablePlans = overview.subscription.plans ?? buildPlanCatalog();
+  const activePrice =
+    activeTier === 'FREE'
+      ? 0
+      : activeCycle === 'ANNUAL'
+        ? activePlan.annualPriceIdr
+        : activePlan.monthlyPriceIdr;
 
   const quotaPercent =
     overview.quota.monthlyMessageLimit === 0
@@ -74,7 +94,7 @@ export function BillingPortalClient({
   }).format(new Date(overview.quota.resetsAt));
 
   async function initiateCheckout(payload: {
-    orderType: 'COURSE_PURCHASE' | 'AI_PRO_SUBSCRIPTION';
+    orderType: 'COURSE_PURCHASE' | 'AI_PRO_SUBSCRIPTION' | 'AI_MAX_SUBSCRIPTION';
     courseId?: string;
   }) {
     setIsCheckingOut(true);
@@ -87,13 +107,13 @@ export function BillingPortalClient({
         body: JSON.stringify(payload)
       });
 
-      if (response.mode === 'LIVE_SANDBOX') {
+      if (response.checkoutUrl) {
         window.location.assign(response.checkoutUrl);
         return;
       }
 
       setCheckoutNotice(
-        `Created PENDING sandbox order ${response.order.id} (${formatIdr(response.order.amountIdr)}). Send a signed HMAC webhook to POST /api/webhooks/payment to settle this order.`
+        `Created PENDING sandbox order ${response.order.id} (${formatIdr(response.order.amountIdr)}).`
       );
       router.refresh();
     } catch (error) {
@@ -107,12 +127,21 @@ export function BillingPortalClient({
 
   return (
     <div className="flex flex-col gap-8">
+      <ManagePlanDialog
+        open={managePlanOpen}
+        onOpenChange={setManagePlanOpen}
+        currentTier={activeTier}
+        currentBillingCycle={activeCycle}
+        plans={availablePlans}
+        onUpdated={() => router.refresh()}
+      />
+
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
           Billing & Customer Portal
         </h1>
         <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-          Manage your enrolled playbooks, Tool School AI Pro subscription, monthly AI quota, and PDF invoices.
+          Manage your enrolled playbooks, Tool School AI plan, monthly AI quota, and PDF invoices.
         </p>
       </div>
 
@@ -175,37 +204,34 @@ export function BillingPortalClient({
             <div className="flex items-center justify-between">
               <CardTitle className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                Tool School AI Plan
+                Tool School AI · {activePlan.name}
               </CardTitle>
-              <Badge variant={overview.subscription.planTier === 'PRO' ? 'success' : 'neutral'}>
-                {overview.subscription.planTier}
+              <Badge variant={activeTier === 'FREE' ? 'neutral' : 'success'}>
+                {activeTier}
               </Badge>
             </div>
-            <CardDescription>
-              {overview.subscription.planTier === 'PRO'
-                ? 'Active AI Pro tier with expanded monthly tutor quotas and unlimited Auto-Quizzes.'
-                : 'Upgrade to AI Pro for higher monthly AI Tutor limits, unlimited Auto-Quizzes, and chapter summaries.'}
-            </CardDescription>
+            <CardDescription>{activePlan.tagline}</CardDescription>
           </CardHeader>
           <CardContent className="flex items-center justify-between gap-4">
             <div>
               <p className="font-mono text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-                {formatIdr(overview.subscription.aiProPriceIdr)}
-                <span className="font-sans text-xs font-normal text-zinc-500"> / month</span>
+                {activePrice === 0 ? 'Free' : formatIdr(activePrice)}
+                {activePrice > 0 && (
+                  <span className="font-sans text-xs font-normal text-zinc-500">
+                    {activeCycle === 'ANNUAL' ? ' / year' : ' / month'}
+                  </span>
+                )}
               </p>
             </div>
-            {overview.subscription.planTier === 'FREE' ? (
-              <Button
-                disabled={isCheckingOut}
-                onClick={() =>
-                  void initiateCheckout({ orderType: 'AI_PRO_SUBSCRIPTION' })
-                }
-              >
-                Upgrade to AI Pro
-              </Button>
-            ) : (
-              <Badge variant="success">Active</Badge>
-            )}
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTier === 'FREE' ? 'primary' : 'outline'}
+              onClick={() => setManagePlanOpen(true)}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              {activeTier === 'FREE' ? 'Upgrade Plan' : 'Manage Plan'}
+            </Button>
           </CardContent>
         </Card>
 
@@ -300,61 +326,60 @@ export function BillingPortalClient({
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-zinc-200 bg-zinc-50 text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
+                <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase tracking-wider text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-400">
                   <tr>
                     <th className="px-4 py-3 font-medium">Item</th>
-                    <th className="px-4 py-3 font-medium">Order ID</th>
                     <th className="px-4 py-3 font-medium">Provider</th>
                     <th className="px-4 py-3 font-medium">Amount</th>
                     <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-4 py-3 font-medium">Date</th>
                     <th className="px-4 py-3 text-right font-medium">Invoice</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                   {overview.orders.map((order) => (
                     <tr key={order.id}>
-                      <td className="px-4 py-3.5">
-                        <p className="font-medium text-zinc-900 dark:text-zinc-100">
-                          {order.orderType === 'COURSE_PURCHASE'
-                            ? (order.courseTitle ?? 'Course Purchase')
-                            : 'Tool School AI Pro (Monthly)'}
-                        </p>
-                        <p className="font-mono text-[11px] text-zinc-500">
-                          {new Date(order.createdAt).toLocaleDateString('en-US', {
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric'
-                          })}
-                        </p>
+                      <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
+                        {order.orderType === 'COURSE_PURCHASE'
+                          ? (order.courseTitle ?? 'Course Purchase')
+                          : formatSubscriptionOrderLabel(
+                              order.orderType,
+                              order.targetPlanTier,
+                              order.billingCycle
+                            )}
                       </td>
-                      <td className="px-4 py-3.5 font-mono text-xs text-zinc-600 dark:text-zinc-400">
-                        {order.id.slice(0, 8)}
+                      <td className="px-4 py-3 font-mono text-xs text-zinc-500">
+                        {order.provider}
                       </td>
-                      <td className="px-4 py-3.5">
-                        <Badge variant="neutral">{order.provider}</Badge>
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                      <td className="px-4 py-3 font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100">
                         {formatIdr(order.amountIdr)}
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-4 py-3">
                         <Badge variant={getOrderStatusVariant(order.status)}>
                           {order.status}
                         </Badge>
                       </td>
-                      <td className="px-4 py-3.5 text-right">
+                      <td className="px-4 py-3 font-mono text-xs text-zinc-500">
+                        {new Intl.DateTimeFormat('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric'
+                        }).format(new Date(order.paidAt ?? order.createdAt))}
+                      </td>
+                      <td className="px-4 py-3 text-right">
                         {order.status === 'PAID' ? (
-                          <Button size="sm" variant="outline" asChild>
+                          <Button variant="outline" size="sm" asChild>
                             <a
                               href={`${getPublicApiUrl()}/api/billing/orders/${order.id}/invoice`}
                               target="_blank"
-                              rel="noopener noreferrer"
+                              rel="noreferrer"
                             >
                               <Download className="h-3.5 w-3.5" />
                               PDF
                             </a>
                           </Button>
                         ) : (
-                          <span className="font-mono text-xs text-zinc-400">—</span>
+                          <span className="text-xs text-zinc-400">—</span>
                         )}
                       </td>
                     </tr>

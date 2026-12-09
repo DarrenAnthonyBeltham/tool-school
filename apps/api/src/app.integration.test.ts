@@ -25,10 +25,26 @@ describe('Hono API integration contracts', () => {
     expect(body.error.requestId).toBeTruthy();
   });
 
+  it('exposes public multi-tier AI plan catalog on GET /api/billing/plans', async () => {
+    const res = await app.request('/api/billing/plans');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      plans: Array<{ tier: string }>;
+      comparisonRows: unknown[];
+    };
+    expect(body.plans.map((p) => p.tier)).toEqual(['FREE', 'PRO', 'MAX']);
+    expect(body.comparisonRows.length).toBeGreaterThan(0);
+  });
+
   it('blocks unauthenticated access to studio, billing, checkout, and AI tutor endpoints', async () => {
     const checks = await Promise.all([
       app.request('/api/studio/courses'),
       app.request('/api/billing/overview'),
+      app.request('/api/billing/subscription/change', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetPlanTier: 'MAX', billingCycle: 'ANNUAL' })
+      }),
       app.request('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -40,6 +56,14 @@ describe('Hono API integration contracts', () => {
         body: JSON.stringify({
           courseId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
           messages: [{ role: 'user', content: 'Hello' }]
+        })
+      }),
+      app.request('/api/ai/summary', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          courseId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          chapterId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
         })
       })
     ]);

@@ -1,6 +1,7 @@
 import { pgEnum } from 'drizzle-orm/pg-core';
 import {
   AI_ACTION_TYPES,
+  BILLING_CYCLES,
   CHAPTER_INDEX_STATUSES,
   COURSE_LEVELS,
   COURSE_STATUSES,
@@ -14,6 +15,7 @@ import {
 
 export const userRoleEnum = pgEnum('user_role', USER_ROLES);
 export const planTierEnum = pgEnum('plan_tier', PLAN_TIERS);
+export const billingCycleEnum = pgEnum('billing_cycle', BILLING_CYCLES);
 export const courseLevelEnum = pgEnum('course_level', COURSE_LEVELS);
 export const courseStatusEnum = pgEnum('course_status', COURSE_STATUSES);
 export const chapterIndexStatusEnum = pgEnum('chapter_index_status', CHAPTER_INDEX_STATUSES);

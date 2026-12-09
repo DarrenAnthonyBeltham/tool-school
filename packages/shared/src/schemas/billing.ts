@@ -1,11 +1,19 @@
 import { z } from 'zod';
-import { orderTypeSchema, paymentProviderSchema } from '../enums';
+import {
+  billingCycleSchema,
+  orderTypeSchema,
+  paymentProviderSchema,
+  planTierSchema,
+  type OrderType
+} from '../enums';
 
 export const checkoutRequestSchema = z
   .object({
     orderType: orderTypeSchema,
     courseId: z.string().uuid().optional(),
-    courseSlug: z.string().min(3).max(120).optional()
+    courseSlug: z.string().min(3).max(120).optional(),
+    targetPlanTier: z.enum(['PRO', 'MAX']).optional(),
+    billingCycle: billingCycleSchema.optional().default('MONTHLY')
   })
   .superRefine((data, ctx) => {
     if (data.orderType === 'COURSE_PURCHASE' && !data.courseId && !data.courseSlug) {
@@ -18,6 +26,13 @@ export const checkoutRequestSchema = z
   });
 
 export type CheckoutRequestInput = z.infer<typeof checkoutRequestSchema>;
+
+export const changeSubscriptionSchema = z.object({
+  targetPlanTier: planTierSchema,
+  billingCycle: billingCycleSchema.optional().default('MONTHLY')
+});
+
+export type ChangeSubscriptionInput = z.infer<typeof changeSubscriptionSchema>;
 
 export const midtransWebhookBodySchema = z.object({
   order_id: z.string().uuid(),
@@ -43,7 +58,9 @@ export const stripeWebhookBodySchema = z.object({
           orderId: z.string().uuid().optional(),
           userId: z.string().uuid().optional(),
           orderType: orderTypeSchema.optional(),
-          courseId: z.string().uuid().optional()
+          courseId: z.string().uuid().optional(),
+          targetPlanTier: planTierSchema.optional(),
+          billingCycle: billingCycleSchema.optional()
         })
         .optional()
     })
@@ -64,14 +81,14 @@ export interface OrderFeeBreakdown {
 
 export function calculateOrderFees(
   amountIdr: number,
-  orderType: 'COURSE_PURCHASE' | 'AI_PRO_SUBSCRIPTION',
+  orderType: OrderType,
   platformFeePercent = 10
 ): OrderFeeBreakdown {
   if (!Number.isInteger(amountIdr) || amountIdr < 0) {
     throw new Error('amountIdr must be a non-negative integer');
   }
 
-  if (orderType === 'AI_PRO_SUBSCRIPTION') {
+  if (orderType !== 'COURSE_PURCHASE') {
     return {
       amountIdr,
       platformFeeIdr: amountIdr,
