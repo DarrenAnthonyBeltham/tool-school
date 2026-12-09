@@ -1,3 +1,4 @@
+import { formatCourseCategoriesList } from '@tool-school/shared';
 import { Badge, Button, Card, CardContent, CardFooter, CardHeader, CardTitle } from '@tool-school/ui';
 import { ArrowRight, BookOpen, Cpu, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
@@ -23,9 +24,8 @@ export default async function HomePage() {
           Deep technical playbooks paired with a course-scoped AI Tutor.
         </h1>
         <p className="mt-4 text-base leading-relaxed text-zinc-600 sm:text-lg dark:text-zinc-400">
-          Study Modern Software Engineering, Developer Tools, Applied AI Engineering, and
-          Backend System Design with distraction-free reading, cited RAG answers, and
-          chapter-grounded quizzes.
+          Study {formatCourseCategoriesList()} with distraction-free reading, cited RAG
+          answers, and chapter-grounded quizzes.
         </p>
         <div className="mt-7 flex flex-wrap items-center gap-3">
           <Button size="lg" asChild>
@@ -70,7 +70,7 @@ export default async function HomePage() {
             <CardTitle className="mt-2">Creator-First Economics</CardTitle>
           </CardHeader>
           <CardContent className="text-sm text-zinc-600 dark:text-zinc-400">
-            Transparent 90/10 creator revenue split, direct-to-storage PDF uploads, and
+            Transparent creator revenue sharing, direct-to-storage PDF uploads, and
             real-time indexing telemetry.
           </CardContent>
         </Card>

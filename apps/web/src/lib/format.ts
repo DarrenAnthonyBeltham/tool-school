@@ -1,7 +1,7 @@
 import type { ChapterIndexStatus, CourseLevel } from '@tool-school/shared';
 
 export function formatIdr(amount: number): string {
-  if (amount === 0) {
+  if (amount <= 0) {
     return 'Free';
   }
   return new Intl.NumberFormat('id-ID', {

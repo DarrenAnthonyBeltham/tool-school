@@ -13,6 +13,9 @@
     "db:generate": "pnpm --filter @tool-school/db db:generate",
     "db:migrate": "pnpm --filter @tool-school/db db:migrate",
     "db:seed": "pnpm --filter @tool-school/db db:seed",
+    "db:index": "pnpm --filter @tool-school/api db:index",
+    "db:seed:index": "pnpm db:seed && pnpm db:index",
+    "db:setup": "pnpm db:migrate && pnpm db:seed && pnpm db:index",
     "db:benchmark": "pnpm --filter @tool-school/db db:benchmark"
   },
   "devDependencies": {

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PLAN_DEFAULTS } from '@tool-school/shared';
 import { config } from 'dotenv';
 import { z } from 'zod';
 
@@ -30,23 +31,57 @@ const envSchema = z.object({
   S3_FORCE_PATH_STYLE: booleanStringSchema.default(true),
   OPENROUTER_API_KEY: z.string().default('replace-with-openrouter-api-key'),
   OPENROUTER_CHAT_MODEL: z.string().default('google/gemini-2.5-flash'),
-  OPENROUTER_MAX_CHAT_MODEL: z.string().optional(),
+  OPENROUTER_MAX_CHAT_MODEL: z.string().default('openai/gpt-4o'),
   OPENROUTER_QUIZ_MODEL: z.string().default('openai/gpt-4o-mini'),
   OPENROUTER_EMBEDDING_MODEL: z.string().default('openai/text-embedding-3-small'),
-  AI_FREE_MONTHLY_MESSAGE_LIMIT: z.coerce.number().int().min(1).default(20),
-  AI_PRO_MONTHLY_MESSAGE_LIMIT: z.coerce.number().int().min(1).default(500),
-  AI_MAX_MONTHLY_MESSAGE_LIMIT: z.coerce.number().int().min(1).default(2500),
-  AI_FREE_MONTHLY_QUIZ_LIMIT: z.coerce.number().int().min(1).default(3),
-  AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(10),
+  OPENROUTER_MODEL_PRICING_JSON: z.string().optional(),
+  AI_FREE_MONTHLY_MESSAGE_LIMIT: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .default(PLAN_DEFAULTS.freeMonthlyMessageLimit),
+  AI_PRO_MONTHLY_MESSAGE_LIMIT: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .default(PLAN_DEFAULTS.proMonthlyMessageLimit),
+  AI_MAX_MONTHLY_MESSAGE_LIMIT: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .default(PLAN_DEFAULTS.maxMonthlyMessageLimit),
+  AI_FREE_MONTHLY_QUIZ_LIMIT: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .default(PLAN_DEFAULTS.freeMonthlyQuizLimit),
+  AI_RATE_LIMIT_PER_MINUTE: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .default(PLAN_DEFAULTS.freeRateLimitPerMinute),
   PAYMENT_PROVIDER: z.enum(['MIDTRANS', 'STRIPE']).default('MIDTRANS'),
   MIDTRANS_SERVER_KEY: z.string().min(1).default('SB-Mid-server-replace-me'),
   MIDTRANS_CLIENT_KEY: z.string().min(1).default('SB-Mid-client-replace-me'),
   MIDTRANS_IS_PRODUCTION: booleanStringSchema.default(false),
   STRIPE_SECRET_KEY: z.string().min(1).default('sk_test_replace-me'),
   STRIPE_WEBHOOK_SECRET: z.string().min(1).default('whsec_replace-me'),
-  AI_PRO_PRICE_IDR: z.coerce.number().int().min(1000).default(149000),
-  AI_MAX_PRICE_IDR: z.coerce.number().int().min(1000).default(349000),
-  AI_ANNUAL_DISCOUNT_PERCENT: z.coerce.number().int().min(0).max(50).default(20),
+  AI_PRO_PRICE_IDR: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .default(PLAN_DEFAULTS.proMonthlyPriceIdr),
+  AI_MAX_PRICE_IDR: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .default(PLAN_DEFAULTS.maxMonthlyPriceIdr),
+  AI_ANNUAL_DISCOUNT_PERCENT: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(50)
+    .default(PLAN_DEFAULTS.annualDiscountPercent),
   PLATFORM_FEE_PERCENT: z.coerce.number().int().min(0).max(50).default(10),
   SENTRY_DSN: z.string().optional(),
   SENTRY_ENVIRONMENT: z.string().optional(),

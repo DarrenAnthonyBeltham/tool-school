@@ -89,6 +89,9 @@ export function PricingPlansClient({
   const [busyTier, setBusyTier] = useState<PlanTier | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const annualDiscountPercent =
+    plans.find((plan) => plan.annualSavingsPercent > 0)?.annualSavingsPercent ?? 0;
+
   async function handleSelectPlan(plan: PlanDefinition) {
     setErrorMessage(null);
 
@@ -187,9 +190,11 @@ export function PricingPlansClient({
               }`}
             >
               <span>Annual</span>
-              <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300">
-                Save 20%
-              </span>
+              {annualDiscountPercent > 0 && (
+                <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300">
+                  Save {annualDiscountPercent}%
+                </span>
+              )}
             </button>
           </div>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -237,7 +242,11 @@ export function PricingPlansClient({
             ctaText = 'Current Plan';
           } else if (isSameTierDifferentCycle) {
             ctaText =
-              billingCycle === 'ANNUAL' ? 'Switch to Annual & Save 20%' : 'Switch to Monthly';
+              billingCycle === 'ANNUAL'
+                ? plan.annualSavingsPercent > 0
+                  ? `Switch to Annual & Save ${plan.annualSavingsPercent}%`
+                  : 'Switch to Annual'
+                : 'Switch to Monthly';
           } else if (isAuthenticated && plan.tier === 'FREE') {
             ctaText = 'Manage in Billing';
           } else if (isAuthenticated && !isUpgrade) {

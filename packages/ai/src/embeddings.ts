@@ -1,6 +1,7 @@
+import { AI_TUNING } from './config';
 import { hasRealOpenRouterKey } from './openrouter';
 
-export const EMBEDDING_DIMENSIONS = 1536;
+export const EMBEDDING_DIMENSIONS = AI_TUNING.embeddingDimensions;
 
 export interface EmbeddingConfig {
   apiKey: string;
@@ -76,7 +77,7 @@ export async function generateEmbeddings(
     return texts.map((item) => computeDeterministicEmbedding(item));
   }
 
-  const batchSize = 32;
+  const batchSize = AI_TUNING.embeddingBatchSize;
   const allEmbeddings: number[][] = [];
 
   for (let offset = 0; offset < texts.length; offset += batchSize) {

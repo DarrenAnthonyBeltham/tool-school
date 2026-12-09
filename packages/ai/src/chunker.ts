@@ -1,5 +1,6 @@
 import type { ChapterChunkMetadata } from '@tool-school/shared';
 import { PDFParse } from 'pdf-parse';
+import { AI_TUNING } from './config';
 
 export interface TextChunk {
   chunkIndex: number;
@@ -22,8 +23,8 @@ interface MarkdownSection {
   body: string;
 }
 
-const DEFAULT_TARGET_CHARS = 2400;
-const DEFAULT_OVERLAP_CHARS = 400;
+const DEFAULT_TARGET_CHARS = AI_TUNING.chunkTargetChars;
+const DEFAULT_OVERLAP_CHARS = AI_TUNING.chunkOverlapChars;
 
 function normalizeWhitespace(input: string): string {
   return input

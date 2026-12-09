@@ -1,4 +1,11 @@
-import type { BillingCycle, OrderType, PaymentProviderName, PlanTier } from '@tool-school/shared';
+import {
+  getPlanDefinition,
+  resolvePlanTierFromOrder,
+  type BillingCycle,
+  type OrderType,
+  type PaymentProviderName,
+  type PlanTier
+} from '@tool-school/shared';
 import PDFDocument from 'pdfkit';
 
 export interface InvoicePdfInput {
@@ -30,12 +37,11 @@ function formatInvoiceTypeLabel(input: InvoicePdfInput): string {
   if (input.orderType === 'COURSE_PURCHASE') {
     return 'One-Time Course';
   }
-  const tierLabel =
-    input.targetPlanTier === 'MAX' || input.orderType === 'AI_MAX_SUBSCRIPTION'
-      ? 'AI Max'
-      : 'AI Pro';
+  const tier =
+    resolvePlanTierFromOrder(input.orderType, input.targetPlanTier) ?? 'PRO';
+  const planName = getPlanDefinition(tier).name;
   const cycleLabel = input.billingCycle === 'ANNUAL' ? 'Annual' : 'Monthly';
-  return `${tierLabel} ${cycleLabel}`;
+  return `${planName} ${cycleLabel}`;
 }
 
 export async function generateInvoicePdfBuffer(input: InvoicePdfInput): Promise<Buffer> {

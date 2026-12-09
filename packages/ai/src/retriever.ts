@@ -4,6 +4,7 @@ import type {
   RetrievedChunkCitation
 } from '@tool-school/shared';
 import { sql } from 'drizzle-orm';
+import { AI_TUNING } from './config';
 
 interface RawChunkRow {
   chunk_id: string;
@@ -23,8 +24,9 @@ export async function retrieveCourseScopedChunks(params: {
   topK?: number;
   minSimilarity?: number;
 }): Promise<RetrievedChunkCitation[]> {
-  const topK = params.topK ?? 5;
-  const minSimilarity = params.minSimilarity ?? 0.12;
+  const topK = params.topK ?? AI_TUNING.retrieverDefaultTopK;
+  const minSimilarity =
+    params.minSimilarity ?? AI_TUNING.retrieverDefaultMinSimilarity;
   const vectorLiteral = `[${params.queryEmbedding.join(',')}]`;
 
   const result = await params.db.execute(sql`

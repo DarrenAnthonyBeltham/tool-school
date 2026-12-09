@@ -1,6 +1,11 @@
 'use client';
 
-import { COURSE_LEVELS, courseLevelSchema, type CourseLevel } from '@tool-school/shared';
+import {
+  COURSE_CATEGORIES,
+  COURSE_LEVELS,
+  courseLevelSchema,
+  type CourseLevel
+} from '@tool-school/shared';
 import {
   Badge,
   Button,
@@ -44,9 +49,9 @@ export function StudioDashboardClient({
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
   const [summary, setSummary] = useState('');
-  const [category, setCategory] = useState('Applied AI Engineering');
+  const [category, setCategory] = useState('');
   const [level, setLevel] = useState<CourseLevel>('INTERMEDIATE');
-  const [priceIdr, setPriceIdr] = useState('249000');
+  const [priceIdr, setPriceIdr] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -60,6 +65,18 @@ export function StudioDashboardClient({
   async function handleCreateCourse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
+
+    if (!category) {
+      setErrorMessage('Please select a course category.');
+      return;
+    }
+
+    const parsedPrice = Number(priceIdr);
+    if (priceIdr.trim() === '' || !Number.isInteger(parsedPrice) || parsedPrice < 0) {
+      setErrorMessage('Please enter a valid non-negative price in IDR.');
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -73,7 +90,7 @@ export function StudioDashboardClient({
             summary,
             category,
             level,
-            priceIdr: Number(priceIdr)
+            priceIdr: parsedPrice
           })
         }
       );
@@ -156,11 +173,18 @@ export function StudioDashboardClient({
               <div className="grid grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1">
                   <label className="text-xs font-medium">Category</label>
-                  <Input
-                    required
-                    value={category}
-                    onChange={(event) => setCategory(event.target.value)}
-                  />
+                  <Select value={category} onValueChange={setCategory}>
+                    <SelectTrigger aria-label="Course category">
+                      <SelectValue placeholder="Select category" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {COURSE_CATEGORIES.map((item) => (
+                        <SelectItem key={item} value={item}>
+                          {item}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="flex flex-col gap-1">
                   <label className="text-xs font-medium">Difficulty</label>
@@ -194,6 +218,7 @@ export function StudioDashboardClient({
                   required
                   value={priceIdr}
                   onChange={(event) => setPriceIdr(event.target.value)}
+                  placeholder="Enter price in IDR (0 for free)"
                   className="font-mono"
                 />
               </div>

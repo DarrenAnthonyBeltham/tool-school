@@ -50,15 +50,30 @@ export interface PlanPriceOverrides {
   proMonthlyMessageLimit?: number;
   maxMonthlyMessageLimit?: number;
   freeMonthlyQuizLimit?: number;
+  freeRateLimitPerMinute?: number;
+  proRateLimitPerMinute?: number;
+  maxRateLimitPerMinute?: number;
 }
 
-const DEFAULT_PRO_MONTHLY_PRICE_IDR = 149000;
-const DEFAULT_MAX_MONTHLY_PRICE_IDR = 349000;
-const DEFAULT_ANNUAL_DISCOUNT_PERCENT = 20;
+export const PLAN_DEFAULTS = {
+  proMonthlyPriceIdr: 149000,
+  maxMonthlyPriceIdr: 349000,
+  annualDiscountPercent: 20,
+  freeMonthlyMessageLimit: 20,
+  proMonthlyMessageLimit: 500,
+  maxMonthlyMessageLimit: 2500,
+  freeMonthlyQuizLimit: 3,
+  freeRagTopK: 4,
+  proRagTopK: 7,
+  maxRagTopK: 10,
+  freeRateLimitPerMinute: 10,
+  proRateLimitPerMinute: 20,
+  maxRateLimitPerMinute: 30
+} as const;
 
 export function calculateAnnualPriceIdr(
   monthlyPriceIdr: number,
-  discountPercent = DEFAULT_ANNUAL_DISCOUNT_PERCENT
+  discountPercent: number = PLAN_DEFAULTS.annualDiscountPercent
 ): number {
   if (monthlyPriceIdr <= 0) {
     return 0;
@@ -67,15 +82,73 @@ export function calculateAnnualPriceIdr(
   return Math.round(rawAnnual / 1000) * 1000;
 }
 
+function formatMultiplier(target: number, baseline: number): string {
+  if (baseline <= 0 || target <= baseline) {
+    return '';
+  }
+  const ratio = target / baseline;
+  const rounded = Number.isInteger(ratio) ? String(ratio) : ratio.toFixed(1);
+  return ` (${rounded}x)`;
+}
+
 export function buildPlanCatalog(overrides: PlanPriceOverrides = {}): PlanDefinition[] {
-  const proMonthly = overrides.proMonthlyPriceIdr ?? DEFAULT_PRO_MONTHLY_PRICE_IDR;
-  const maxMonthly = overrides.maxMonthlyPriceIdr ?? DEFAULT_MAX_MONTHLY_PRICE_IDR;
+  const proMonthly = overrides.proMonthlyPriceIdr ?? PLAN_DEFAULTS.proMonthlyPriceIdr;
+  const maxMonthly = overrides.maxMonthlyPriceIdr ?? PLAN_DEFAULTS.maxMonthlyPriceIdr;
   const discountPercent =
-    overrides.annualDiscountPercent ?? DEFAULT_ANNUAL_DISCOUNT_PERCENT;
-  const freeMessages = overrides.freeMonthlyMessageLimit ?? 20;
-  const proMessages = overrides.proMonthlyMessageLimit ?? 500;
-  const maxMessages = overrides.maxMonthlyMessageLimit ?? 2500;
-  const freeQuizzes = overrides.freeMonthlyQuizLimit ?? 3;
+    overrides.annualDiscountPercent ?? PLAN_DEFAULTS.annualDiscountPercent;
+  const freeMessages =
+    overrides.freeMonthlyMessageLimit ?? PLAN_DEFAULTS.freeMonthlyMessageLimit;
+  const proMessages =
+    overrides.proMonthlyMessageLimit ?? PLAN_DEFAULTS.proMonthlyMessageLimit;
+  const maxMessages =
+    overrides.maxMonthlyMessageLimit ?? PLAN_DEFAULTS.maxMonthlyMessageLimit;
+  const freeQuizzes =
+    overrides.freeMonthlyQuizLimit ?? PLAN_DEFAULTS.freeMonthlyQuizLimit;
+  const freeRateLimit =
+    overrides.freeRateLimitPerMinute ?? PLAN_DEFAULTS.freeRateLimitPerMinute;
+  const proRateLimit =
+    overrides.proRateLimitPerMinute ?? PLAN_DEFAULTS.proRateLimitPerMinute;
+  const maxRateLimit =
+    overrides.maxRateLimitPerMinute ?? PLAN_DEFAULTS.maxRateLimitPerMinute;
+
+  const freeEntitlements: PlanEntitlements = {
+    monthlyMessageLimit: freeMessages,
+    monthlyQuizLimit: freeQuizzes,
+    unlimitedQuizzes: false,
+    ragTopK: PLAN_DEFAULTS.freeRagTopK,
+    rateLimitPerMinute: freeRateLimit,
+    chapterSummary: false,
+    exportStudyNotes: false,
+    priorityModel: false,
+    allowedStudyModes: ['STANDARD'],
+    allowedQuizDifficulties: ['STANDARD']
+  };
+
+  const proEntitlements: PlanEntitlements = {
+    monthlyMessageLimit: proMessages,
+    monthlyQuizLimit: null,
+    unlimitedQuizzes: true,
+    ragTopK: PLAN_DEFAULTS.proRagTopK,
+    rateLimitPerMinute: proRateLimit,
+    chapterSummary: true,
+    exportStudyNotes: false,
+    priorityModel: false,
+    allowedStudyModes: ['STANDARD', 'ARCHITECT'],
+    allowedQuizDifficulties: ['STANDARD', 'APPLIED']
+  };
+
+  const maxEntitlements: PlanEntitlements = {
+    monthlyMessageLimit: maxMessages,
+    monthlyQuizLimit: null,
+    unlimitedQuizzes: true,
+    ragTopK: PLAN_DEFAULTS.maxRagTopK,
+    rateLimitPerMinute: maxRateLimit,
+    chapterSummary: true,
+    exportStudyNotes: true,
+    priorityModel: true,
+    allowedStudyModes: ['STANDARD', 'ARCHITECT', 'INTERVIEW'],
+    allowedQuizDifficulties: ['STANDARD', 'APPLIED', 'INTERVIEW']
+  };
 
   return [
     {
@@ -93,24 +166,13 @@ export function buildPlanCatalog(overrides: PlanPriceOverrides = {}): PlanDefini
       annualSavingsPercent: 0,
       ctaLabel: 'Continue with Starter',
       highlights: [
-        `${freeMessages} course-scoped AI Tutor messages / month`,
-        `${freeQuizzes} Auto-Quizzes / month (Standard difficulty)`,
-        '4-chunk RAG context with clickable chapter citations',
+        `${freeEntitlements.monthlyMessageLimit} course-scoped AI Tutor messages / month`,
+        `${freeEntitlements.monthlyQuizLimit} Auto-Quizzes / month (Standard difficulty)`,
+        `${freeEntitlements.ragTopK}-chunk RAG context with clickable chapter citations`,
         'Standard Tutor study mode',
-        '10 requests / minute standard throughput'
+        `${freeEntitlements.rateLimitPerMinute} requests / minute standard throughput`
       ],
-      entitlements: {
-        monthlyMessageLimit: freeMessages,
-        monthlyQuizLimit: freeQuizzes,
-        unlimitedQuizzes: false,
-        ragTopK: 4,
-        rateLimitPerMinute: 10,
-        chapterSummary: false,
-        exportStudyNotes: false,
-        priorityModel: false,
-        allowedStudyModes: ['STANDARD'],
-        allowedQuizDifficulties: ['STANDARD']
-      }
+      entitlements: freeEntitlements
     },
     {
       tier: 'PRO',
@@ -127,24 +189,13 @@ export function buildPlanCatalog(overrides: PlanPriceOverrides = {}): PlanDefini
       annualSavingsPercent: discountPercent,
       ctaLabel: 'Upgrade to Builder Pro',
       highlights: [
-        `${proMessages.toLocaleString('en-US')} AI Tutor messages / month (25x Starter)`,
+        `${proEntitlements.monthlyMessageLimit.toLocaleString('en-US')} AI Tutor messages / month${formatMultiplier(proEntitlements.monthlyMessageLimit, freeEntitlements.monthlyMessageLimit)}`,
         'Unlimited Auto-Quizzes + Applied Scenario mode',
         'One-click Chapter Executive Briefs (TL;DR & gotchas)',
         'Architect Trade-Off Tutor mode for real-world tradeoffs',
-        '7-chunk deep RAG synthesis + 20 req/min burst speed'
+        `${proEntitlements.ragTopK}-chunk deep RAG synthesis + ${proEntitlements.rateLimitPerMinute} req/min burst speed`
       ],
-      entitlements: {
-        monthlyMessageLimit: proMessages,
-        monthlyQuizLimit: null,
-        unlimitedQuizzes: true,
-        ragTopK: 7,
-        rateLimitPerMinute: 20,
-        chapterSummary: true,
-        exportStudyNotes: false,
-        priorityModel: false,
-        allowedStudyModes: ['STANDARD', 'ARCHITECT'],
-        allowedQuizDifficulties: ['STANDARD', 'APPLIED']
-      }
+      entitlements: proEntitlements
     },
     {
       tier: 'MAX',
@@ -161,24 +212,13 @@ export function buildPlanCatalog(overrides: PlanPriceOverrides = {}): PlanDefini
       annualSavingsPercent: discountPercent,
       ctaLabel: 'Go Staff Max',
       highlights: [
-        `${maxMessages.toLocaleString('en-US')} AI Tutor messages / month (5x Pro)`,
+        `${maxEntitlements.monthlyMessageLimit.toLocaleString('en-US')} AI Tutor messages / month${formatMultiplier(maxEntitlements.monthlyMessageLimit, proEntitlements.monthlyMessageLimit)}`,
         'Unlimited Auto-Quizzes + Staff Interview Drill difficulty',
         'Staff Interview Tutor mode with probing rubric feedback',
         'Export Chapter Executive Briefs to Markdown (.md)',
-        '10-chunk full-course RAG + priority model + 30 req/min'
+        `${maxEntitlements.ragTopK}-chunk full-course RAG + priority model + ${maxEntitlements.rateLimitPerMinute} req/min`
       ],
-      entitlements: {
-        monthlyMessageLimit: maxMessages,
-        monthlyQuizLimit: null,
-        unlimitedQuizzes: true,
-        ragTopK: 10,
-        rateLimitPerMinute: 30,
-        chapterSummary: true,
-        exportStudyNotes: true,
-        priorityModel: true,
-        allowedStudyModes: ['STANDARD', 'ARCHITECT', 'INTERVIEW'],
-        allowedQuizDifficulties: ['STANDARD', 'APPLIED', 'INTERVIEW']
-      }
+      entitlements: maxEntitlements
     }
   ];
 }
@@ -262,9 +302,29 @@ export function formatSubscriptionOrderLabel(
   billingCycle?: BillingCycle | null
 ): string {
   const resolvedTier = resolvePlanTierFromOrder(orderType, targetPlanTier) ?? 'PRO';
-  const planName = resolvedTier === 'MAX' ? 'Tool School AI Max' : 'Tool School AI Pro';
+  const planName = getPlanDefinition(resolvedTier).name;
   const cycleLabel = billingCycle === 'ANNUAL' ? 'Annual' : 'Monthly';
-  return `${planName} (${cycleLabel})`;
+  return `Tool School ${planName} (${cycleLabel})`;
+}
+
+const STUDY_MODE_LABELS: Record<AiStudyMode, string> = {
+  STANDARD: 'Standard',
+  ARCHITECT: 'Architect',
+  INTERVIEW: 'Interview'
+};
+
+const QUIZ_DIFFICULTY_LABELS: Record<QuizDifficulty, string> = {
+  STANDARD: 'Standard',
+  APPLIED: 'Applied',
+  INTERVIEW: 'Interview'
+};
+
+function formatStudyModesLabel(modes: readonly AiStudyMode[]): string {
+  return modes.map((mode) => STUDY_MODE_LABELS[mode]).join(' + ');
+}
+
+function formatQuizDifficultiesLabel(difficulties: readonly QuizDifficulty[]): string {
+  return difficulties.map((difficulty) => QUIZ_DIFFICULTY_LABELS[difficulty]).join(' + ');
 }
 
 export function buildPlanComparisonRows(
@@ -298,45 +358,51 @@ export function buildPlanComparisonRows(
       feature: 'AI Tutor study modes',
       category: 'Tutor & Retrieval',
       values: {
-        FREE: 'Standard',
-        PRO: 'Standard + Architect',
-        MAX: 'Standard + Architect + Interview'
+        FREE: formatStudyModesLabel(free.entitlements.allowedStudyModes),
+        PRO: formatStudyModesLabel(pro.entitlements.allowedStudyModes),
+        MAX: formatStudyModesLabel(max.entitlements.allowedStudyModes)
       }
     },
     {
       feature: 'Chapter Auto-Quizzes',
       category: 'Mastery & Study Tools',
       values: {
-        FREE: `${free.entitlements.monthlyQuizLimit} / month`,
-        PRO: 'Unlimited',
-        MAX: 'Unlimited'
+        FREE: free.entitlements.unlimitedQuizzes
+          ? 'Unlimited'
+          : `${free.entitlements.monthlyQuizLimit} / month`,
+        PRO: pro.entitlements.unlimitedQuizzes
+          ? 'Unlimited'
+          : `${pro.entitlements.monthlyQuizLimit} / month`,
+        MAX: max.entitlements.unlimitedQuizzes
+          ? 'Unlimited'
+          : `${max.entitlements.monthlyQuizLimit} / month`
       }
     },
     {
       feature: 'Quiz difficulty levels',
       category: 'Mastery & Study Tools',
       values: {
-        FREE: 'Standard',
-        PRO: 'Standard + Applied',
-        MAX: 'Standard + Applied + Interview'
+        FREE: formatQuizDifficultiesLabel(free.entitlements.allowedQuizDifficulties),
+        PRO: formatQuizDifficultiesLabel(pro.entitlements.allowedQuizDifficulties),
+        MAX: formatQuizDifficultiesLabel(max.entitlements.allowedQuizDifficulties)
       }
     },
     {
       feature: 'Chapter Executive Briefs',
       category: 'Mastery & Study Tools',
       values: {
-        FREE: 'Not included',
-        PRO: 'Included',
-        MAX: 'Included'
+        FREE: free.entitlements.chapterSummary ? 'Included' : 'Not included',
+        PRO: pro.entitlements.chapterSummary ? 'Included' : 'Not included',
+        MAX: max.entitlements.chapterSummary ? 'Included' : 'Not included'
       }
     },
     {
       feature: 'Markdown Study Sheet Export',
       category: 'Mastery & Study Tools',
       values: {
-        FREE: 'Not included',
-        PRO: 'Not included',
-        MAX: 'One-click .md export'
+        FREE: free.entitlements.exportStudyNotes ? 'One-click .md export' : 'Not included',
+        PRO: pro.entitlements.exportStudyNotes ? 'One-click .md export' : 'Not included',
+        MAX: max.entitlements.exportStudyNotes ? 'One-click .md export' : 'Not included'
       }
     },
     {
@@ -352,9 +418,9 @@ export function buildPlanComparisonRows(
       feature: 'Priority reasoning model routing',
       category: 'Speed & Intelligence',
       values: {
-        FREE: 'Standard model',
-        PRO: 'Standard model',
-        MAX: 'Priority reasoning tier'
+        FREE: free.entitlements.priorityModel ? 'Priority reasoning tier' : 'Standard model',
+        PRO: pro.entitlements.priorityModel ? 'Priority reasoning tier' : 'Standard model',
+        MAX: max.entitlements.priorityModel ? 'Priority reasoning tier' : 'Standard model'
       }
     }
   ];

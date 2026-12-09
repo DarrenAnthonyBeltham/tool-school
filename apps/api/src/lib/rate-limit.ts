@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { aiUsageLogs, users } from '@tool-school/db';
-import type { PlanTier } from '@tool-school/shared';
+import { PLAN_DEFAULTS, type PlanTier } from '@tool-school/shared';
 import { and, eq, gte, sql } from 'drizzle-orm';
 import { env } from '../env';
 import { db } from './db';
@@ -87,7 +87,7 @@ export async function checkAiRateLimit(
   planTier: PlanTier = 'FREE'
 ): Promise<SlidingWindowResult> {
   const planLimit = getApiPlanDefinition(planTier).entitlements.rateLimitPerMinute;
-  const limit = Math.max(env.AI_RATE_LIMIT_PER_MINUTE, planLimit);
+  const limit = planLimit > 0 ? planLimit : env.AI_RATE_LIMIT_PER_MINUTE;
   return consumeSlidingWindowRateLimit({
     client: redis,
     key: `ts:rl:ai:${userId}`,
@@ -141,7 +141,7 @@ export function evaluateMonthlyQuota(params: {
 }): MonthlyQuotaResult {
   const limit =
     params.planTier === 'MAX'
-      ? (params.maxLimit ?? 2500)
+      ? (params.maxLimit ?? PLAN_DEFAULTS.maxMonthlyMessageLimit)
       : params.planTier === 'PRO'
         ? params.proLimit
         : params.freeLimit;
@@ -206,7 +206,13 @@ export async function checkMonthlyAiQuota(params: {
     const rows = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(aiUsageLogs)
-      .where(and(eq(aiUsageLogs.userId, params.userId), gte(aiUsageLogs.createdAt, start)));
+      .where(
+        and(
+          eq(aiUsageLogs.userId, params.userId),
+          eq(aiUsageLogs.actionType, 'TUTOR_CHAT'),
+          gte(aiUsageLogs.createdAt, start)
+        )
+      );
 
     usedCount = rows[0]?.count ?? 0;
 

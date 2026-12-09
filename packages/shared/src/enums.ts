@@ -12,6 +12,24 @@ export const BILLING_CYCLES = ['MONTHLY', 'ANNUAL'] as const;
 export const billingCycleSchema = z.enum(BILLING_CYCLES);
 export type BillingCycle = z.infer<typeof billingCycleSchema>;
 
+export const COURSE_CATEGORIES = [
+  'Applied AI Engineering',
+  'Modern Software Engineering',
+  'Developer Tools',
+  'Technical Interview Prep'
+] as const;
+export const courseCategorySchema = z.enum(COURSE_CATEGORIES);
+export type CourseCategory = z.infer<typeof courseCategorySchema>;
+
+export function formatCourseCategoriesList(
+  categories: readonly string[] = COURSE_CATEGORIES
+): string {
+  return new Intl.ListFormat('en', {
+    style: 'long',
+    type: 'conjunction'
+  }).format(categories);
+}
+
 export const COURSE_LEVELS = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const;
 export const courseLevelSchema = z.enum(COURSE_LEVELS);
 export type CourseLevel = z.infer<typeof courseLevelSchema>;

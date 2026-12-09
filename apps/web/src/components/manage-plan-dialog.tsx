@@ -127,6 +127,12 @@ export function ManagePlanDialog({
     };
   }, [onOpenChange]);
 
+  const annualDiscountPercent =
+    plans.find((plan) => plan.annualSavingsPercent > 0)?.annualSavingsPercent ?? 0;
+  const freePlan = plans.find((plan) => plan.tier === 'FREE');
+  const starterMessages = freePlan?.entitlements.monthlyMessageLimit ?? 20;
+  const starterQuizzes = freePlan?.entitlements.monthlyQuizLimit ?? 3;
+
   async function applyPlanChange(targetTier: PlanTier) {
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -233,9 +239,11 @@ export function ManagePlanDialog({
               }`}
             >
               <span>Annual</span>
-              <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-                Save 20%
-              </span>
+              {annualDiscountPercent > 0 && (
+                <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                  Save {annualDiscountPercent}%
+                </span>
+              )}
             </button>
           </div>
 
@@ -268,7 +276,7 @@ export function ManagePlanDialog({
               <div className="text-xs leading-relaxed text-amber-900 dark:text-amber-200">
                 <p className="font-semibold">Downgrade to Starter (Free)?</p>
                 <p className="mt-0.5">
-                  You will keep lifetime access to all Owned Courses, while AI Tutor limits revert to 20 messages/month, 3 Auto-Quizzes/month, and Standard study mode.
+                  You will keep lifetime access to all Owned Courses, while AI Tutor limits revert to {starterMessages} messages/month, {starterQuizzes} Auto-Quizzes/month, and Standard study mode.
                 </p>
               </div>
             </div>
@@ -322,7 +330,11 @@ export function ManagePlanDialog({
               actionLabel = 'Current Active Plan';
             } else if (isCycleSwitch) {
               actionLabel =
-                selectedCycle === 'ANNUAL' ? 'Switch to Annual (Save 20%)' : 'Switch to Monthly';
+                selectedCycle === 'ANNUAL'
+                  ? plan.annualSavingsPercent > 0
+                    ? `Switch to Annual (Save ${plan.annualSavingsPercent}%)`
+                    : 'Switch to Annual'
+                  : 'Switch to Monthly';
             } else if (plan.tier === 'FREE') {
               actionLabel = 'Downgrade to Starter';
             } else if (!isUpgrade) {

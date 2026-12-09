@@ -1,4 +1,5 @@
 export * from './chunker';
+export * from './config';
 export * from './embeddings';
 export * from './openrouter';
 export * from './prompts';

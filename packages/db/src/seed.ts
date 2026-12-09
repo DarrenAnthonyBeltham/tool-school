@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { COURSE_CATEGORIES, type PlanTier, type UserRole } from '@tool-school/shared';
 import { hashPassword } from 'better-auth/crypto';
 import { config } from 'dotenv';
 import { and, eq } from 'drizzle-orm';
@@ -19,8 +20,8 @@ config({ path: path.resolve(currentDir, '../../../.env') });
 interface SeedUserSpec {
   email: string;
   name: string;
-  role: 'STUDENT' | 'CREATOR' | 'ADMIN';
-  planTier: 'FREE' | 'PRO' | 'MAX';
+  role: UserRole;
+  planTier: PlanTier;
   password: string;
 }
 
@@ -50,6 +51,17 @@ async function upsertSeedUser(db: Database, spec: SeedUserSpec): Promise<string>
       throw new Error(`Failed to insert seed user ${spec.email}`);
     }
     userId = createdUser.id;
+  } else {
+    await db
+      .update(users)
+      .set({
+        name: spec.name,
+        emailVerified: true,
+        role: spec.role,
+        planTier: spec.planTier,
+        updatedAt: new Date()
+      })
+      .where(eq(users.id, userId));
   }
 
   const passwordHash = await hashPassword(spec.password);
@@ -81,6 +93,15 @@ async function upsertSeedUser(db: Database, spec: SeedUserSpec): Promise<string>
 }
 
 async function seedDatabase(): Promise<void> {
+  if (
+    process.env.NODE_ENV === 'production' &&
+    process.env.ALLOW_DEMO_SEED !== 'true'
+  ) {
+    throw new Error(
+      'Refusing to run demo seed in production without ALLOW_DEMO_SEED=true'
+    );
+  }
+
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
     throw new Error('DATABASE_URL environment variable is required');
@@ -119,7 +140,7 @@ async function seedDatabase(): Promise<void> {
         title: 'Production RAG Systems with PostgreSQL & pgvector',
         summary:
           'Architect tenant-isolated retrieval pipelines using PostgreSQL 16, HNSW cosine indexes, hybrid metadata filtering, citation grounding, and automated evaluation harnesses.',
-        category: 'Applied AI Engineering',
+        category: COURSE_CATEGORIES[0],
         level: 'ADVANCED' as const,
         priceIdr: 349000,
         status: 'PUBLISHED' as const,
@@ -155,7 +176,7 @@ async function seedDatabase(): Promise<void> {
         title: 'TypeScript Monorepo Playbook: Turborepo, Next.js & Hono',
         summary:
           'Build end-to-end type-safe SaaS platforms with strict TypeScript contracts, shared Zod validation, React Server Components, and low-latency Hono REST APIs.',
-        category: 'Modern Software Engineering',
+        category: COURSE_CATEGORIES[1],
         level: 'INTERMEDIATE' as const,
         priceIdr: 249000,
         status: 'PUBLISHED' as const,
@@ -183,7 +204,7 @@ async function seedDatabase(): Promise<void> {
         title: 'Backend System Design Interview Playbook',
         summary:
           'Master high-throughput API rate limiting, distributed queues, database indexing trade-offs, and back-of-the-envelope capacity planning for Staff and Senior interviews.',
-        category: 'Technical Interview Prep',
+        category: COURSE_CATEGORIES[3],
         level: 'BEGINNER' as const,
         priceIdr: 199000,
         status: 'PUBLISHED' as const,
@@ -212,34 +233,35 @@ async function seedDatabase(): Promise<void> {
     let firstChapterId: string | undefined;
 
     for (const courseSeed of seedCourses) {
-      const existingCourse = await db
-        .select({ id: courses.id })
-        .from(courses)
-        .where(eq(courses.slug, courseSeed.slug))
-        .limit(1);
-
-      let courseId = existingCourse[0]?.id;
-
-      if (!courseId) {
-        const insertedCourse = await db
-          .insert(courses)
-          .values({
-            creatorId,
-            slug: courseSeed.slug,
+      const upsertedCourse = await db
+        .insert(courses)
+        .values({
+          creatorId,
+          slug: courseSeed.slug,
+          title: courseSeed.title,
+          summary: courseSeed.summary,
+          category: courseSeed.category,
+          level: courseSeed.level,
+          priceIdr: courseSeed.priceIdr,
+          status: courseSeed.status
+        })
+        .onConflictDoUpdate({
+          target: courses.slug,
+          set: {
             title: courseSeed.title,
             summary: courseSeed.summary,
             category: courseSeed.category,
             level: courseSeed.level,
             priceIdr: courseSeed.priceIdr,
-            status: courseSeed.status
-          })
-          .returning({ id: courses.id });
+            status: courseSeed.status,
+            updatedAt: new Date()
+          }
+        })
+        .returning({ id: courses.id });
 
-        const createdCourse = insertedCourse[0];
-        if (!createdCourse) {
-          throw new Error(`Failed to insert course ${courseSeed.slug}`);
-        }
-        courseId = createdCourse.id;
+      const courseId = upsertedCourse[0]?.id;
+      if (!courseId) {
+        throw new Error(`Failed to upsert course ${courseSeed.slug}`);
       }
 
       if (!firstCourseId) {
@@ -248,14 +270,21 @@ async function seedDatabase(): Promise<void> {
 
       for (const chapterSeed of courseSeed.chapters) {
         const existingChapter = await db
-          .select({ id: chapters.id })
+          .select({
+            id: chapters.id,
+            title: chapters.title,
+            contentMd: chapters.contentMd,
+            indexStatus: chapters.indexStatus,
+            chunkCount: chapters.chunkCount
+          })
           .from(chapters)
           .where(and(eq(chapters.courseId, courseId), eq(chapters.slug, chapterSeed.slug)))
           .limit(1);
 
-        let chapterId = existingChapter[0]?.id;
+        const currentChapter = existingChapter[0];
+        let chapterId = currentChapter?.id;
 
-        if (!chapterId) {
+        if (!currentChapter) {
           const insertedChapter = await db
             .insert(chapters)
             .values({
@@ -271,6 +300,23 @@ async function seedDatabase(): Promise<void> {
             .returning({ id: chapters.id });
 
           chapterId = insertedChapter[0]?.id;
+        } else {
+          const contentChanged =
+            currentChapter.contentMd !== chapterSeed.contentMd ||
+            currentChapter.title !== chapterSeed.title;
+
+          await db
+            .update(chapters)
+            .set({
+              position: chapterSeed.position,
+              title: chapterSeed.title,
+              contentMd: chapterSeed.contentMd,
+              isFreePreview: chapterSeed.isFreePreview,
+              indexStatus: contentChanged ? 'DRAFT' : currentChapter.indexStatus,
+              chunkCount: contentChanged ? 0 : currentChapter.chunkCount,
+              updatedAt: new Date()
+            })
+            .where(eq(chapters.id, currentChapter.id));
         }
 
         if (!firstChapterId && courseId === firstCourseId && chapterId) {
@@ -302,7 +348,9 @@ async function seedDatabase(): Promise<void> {
         .onConflictDoNothing();
     }
 
-    process.stdout.write('Seed completed successfully.\n');
+    process.stdout.write(
+      'Seed completed successfully. Run `pnpm db:index` to index draft chapters for AI Tutor retrieval.\n'
+    );
   } finally {
     await pool.end();
   }

@@ -17,12 +17,13 @@ export interface PublicCourseSummary {
   id: string;
   slug: string;
   title: string;
-  subtitle: string | null;
+  summary: string;
   category: string;
-  level: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
+  level: CourseLevel;
   priceIdr: number;
-  chapterCount?: number;
-  creatorName?: string | null;
+  chapterCount: number;
+  creatorName: string;
+  creatorAvatarUrl: string | null;
 }
 
 export interface CatalogCourseItem {
@@ -42,6 +43,7 @@ export interface CatalogCourseItem {
 
 export interface CatalogResponse {
   items: CatalogCourseItem[];
+  categories?: string[];
   pagination: {
     page: number;
     limit: number;

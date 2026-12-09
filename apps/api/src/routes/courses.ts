@@ -2,6 +2,7 @@ import { chapters, courses, users } from '@tool-school/db';
 import {
   AppError,
   canReadChapter,
+  COURSE_CATEGORIES,
   courseCatalogQuerySchema
 } from '@tool-school/shared';
 import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
@@ -36,7 +37,7 @@ courseRoutes.get('/', async (c) => {
   const whereClause = and(...conditions);
   const offset = (query.page - 1) * query.limit;
 
-  const [items, countRows] = await Promise.all([
+  const [items, countRows, categoryRows] = await Promise.all([
     db
       .select({
         id: courses.id,
@@ -50,7 +51,8 @@ courseRoutes.get('/', async (c) => {
         status: courses.status,
         createdAt: courses.createdAt,
         creatorName: users.name,
-        creatorAvatarUrl: users.avatarUrl
+        creatorAvatarUrl: users.avatarUrl,
+        chapterCount: sql<number>`(select count(*)::int from ${chapters} where ${chapters.courseId} = ${courses.id})`
       })
       .from(courses)
       .innerJoin(users, eq(courses.creatorId, users.id))
@@ -61,13 +63,24 @@ courseRoutes.get('/', async (c) => {
     db
       .select({ total: sql<number>`count(*)::int` })
       .from(courses)
-      .where(whereClause)
+      .where(whereClause),
+    db
+      .selectDistinct({ category: courses.category })
+      .from(courses)
+      .where(eq(courses.status, 'PUBLISHED'))
   ]);
 
   const total = countRows[0]?.total ?? 0;
+  const categories = Array.from(
+    new Set([
+      ...COURSE_CATEGORIES,
+      ...categoryRows.map((row) => row.category).filter(Boolean)
+    ])
+  ).sort();
 
   return c.json({
     items,
+    categories,
     pagination: {
       page: query.page,
       limit: query.limit,

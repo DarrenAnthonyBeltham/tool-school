@@ -93,7 +93,7 @@ billingRoutes.get('/overview', requireAuth, async (c) => {
       .orderBy(desc(orders.createdAt)),
     db
       .select({
-        messagesUsed: sql<number>`count(*)::int`,
+        messagesUsed: sql<number>`count(*) filter (where ${aiUsageLogs.actionType} = 'TUTOR_CHAT')::int`,
         quizzesUsed: sql<number>`count(*) filter (where ${aiUsageLogs.actionType} = 'AUTO_QUIZ')::int`,
         summariesUsed: sql<number>`count(*) filter (where ${aiUsageLogs.actionType} = 'CHAPTER_SUMMARY')::int`,
         promptTokens: sql<number>`coalesce(sum(${aiUsageLogs.promptTokens}), 0)::int`,

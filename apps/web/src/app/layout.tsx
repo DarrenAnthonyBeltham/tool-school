@@ -1,3 +1,4 @@
+import { formatCourseCategoriesList } from '@tool-school/shared';
 import type { Metadata } from 'next';
 import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import type { ReactNode } from 'react';
@@ -23,8 +24,7 @@ export const metadata: Metadata = {
     default: 'Tool School — Technical Playbooks & AI-Guided Courses',
     template: '%s | Tool School'
   },
-  description:
-    'Learn Modern Software Engineering, Developer Tools, Applied AI Engineering, and Technical Interview Prep with course-scoped AI tutoring.'
+  description: `Learn ${formatCourseCategoriesList()} with course-scoped AI tutoring.`
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

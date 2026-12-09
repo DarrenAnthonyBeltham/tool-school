@@ -1,9 +1,7 @@
 'use client';
 
 import {
-  buildPlanCatalog,
   formatSubscriptionOrderLabel,
-  getPlanDefinition,
   type BillingCycle,
   type OrderType,
   type PlanDefinition,
@@ -204,12 +202,33 @@ export default function BillingPage() {
     );
   }
 
-  const activeTier: PlanTier = overview?.subscription.planTier ?? 'FREE';
-  const activeCycle: BillingCycle = overview?.subscription.billingCycle ?? 'MONTHLY';
-  const availablePlans: PlanDefinition[] =
-    overview?.subscription.plans ?? buildPlanCatalog();
-  const activePlan: PlanDefinition =
-    overview?.subscription.activePlan ?? getPlanDefinition(activeTier);
+  if (!overview) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-20 text-center sm:px-6">
+        <div className="rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+          <h1 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+            Billing overview unavailable
+          </h1>
+          <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
+            {errorMessage ?? 'Unable to load your live billing profile right now.'}
+          </p>
+          <div className="mt-6 flex items-center justify-center gap-3">
+            <Button type="button" onClick={() => void loadOverview()}>
+              Retry
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href="/courses">Browse Courses</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const activeTier: PlanTier = overview.subscription.planTier;
+  const activeCycle: BillingCycle = overview.subscription.billingCycle;
+  const availablePlans: PlanDefinition[] = overview.subscription.plans;
+  const activePlan: PlanDefinition = overview.subscription.activePlan;
   const TierIcon = getTierIcon(activeTier);
 
   const activePrice =
@@ -219,14 +238,12 @@ export default function BillingPage() {
         ? activePlan.annualPriceIdr
         : activePlan.monthlyPriceIdr;
 
-  const quotaPercent = overview
-    ? Math.min(
-        100,
-        Math.round(
-          (overview.quota.messagesUsed / Math.max(1, overview.quota.monthlyMessageLimit)) * 100
-        )
-      )
-    : 0;
+  const quotaPercent = Math.min(
+    100,
+    Math.round(
+      (overview.quota.messagesUsed / Math.max(1, overview.quota.monthlyMessageLimit)) * 100
+    )
+  );
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-10 sm:px-6">

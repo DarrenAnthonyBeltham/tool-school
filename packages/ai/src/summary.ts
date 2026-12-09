@@ -3,6 +3,7 @@ import {
   type ChapterSummaryPayload
 } from '@tool-school/shared';
 import { generateObject } from 'ai';
+import { AI_TUNING } from './config';
 import {
   createOpenRouterClient,
   estimateTokenCostUsd,
@@ -103,7 +104,10 @@ export async function generateChapterSummary(params: {
 }): Promise<GenerateChapterSummaryResult> {
   if (!hasRealOpenRouterKey(params.apiKey)) {
     const summary = buildFallbackSummary(params.chapterTitle, params.chapterContent);
-    const promptTokens = Math.max(150, Math.ceil(params.chapterContent.length / 4));
+    const promptTokens = Math.max(
+      150,
+      Math.ceil(params.chapterContent.length / AI_TUNING.charsPerTokenEstimate)
+    );
     const completionTokens = 320;
     return {
       summary,
@@ -124,7 +128,7 @@ export async function generateChapterSummary(params: {
     schema: chapterSummaryPayloadSchema,
     system:
       'You are a principal engineering editor for Tool School. Distill the chapter into a sharp, high-signal executive brief grounded strictly in the provided text. Produce a concise TL;DR, 3-5 concrete takeaways, 2-3 reusable mental models, 2-3 production gotchas, and 2-3 self-check review questions.',
-    prompt: `Course: ${params.courseTitle}\nChapter: ${params.chapterTitle}\n\nCHAPTER CONTENT:\n${params.chapterContent.slice(0, 20000)}`
+    prompt: `Course: ${params.courseTitle}\nChapter: ${params.chapterTitle}\n\nCHAPTER CONTENT:\n${params.chapterContent.slice(0, AI_TUNING.summaryMaxChapterChars)}`
   });
 
   const promptTokens = usage.promptTokens || 0;

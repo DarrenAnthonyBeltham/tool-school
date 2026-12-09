@@ -5,6 +5,7 @@ import {
   type QuizQuestion
 } from '@tool-school/shared';
 import { generateObject } from 'ai';
+import { AI_TUNING } from './config';
 import {
   createOpenRouterClient,
   estimateTokenCostUsd,
@@ -145,7 +146,10 @@ export async function generateChapterAutoQuiz(params: {
       params.chapterContent,
       difficulty
     );
-    const promptTokens = Math.max(120, Math.ceil(params.chapterContent.length / 4));
+    const promptTokens = Math.max(
+      120,
+      Math.ceil(params.chapterContent.length / AI_TUNING.charsPerTokenEstimate)
+    );
     const completionTokens = 380;
     return {
       quiz,
@@ -165,7 +169,7 @@ export async function generateChapterAutoQuiz(params: {
     model: openrouter(params.model),
     schema: autoQuizSchema,
     system: getQuizSystemDirective(difficulty),
-    prompt: `Course: ${params.courseTitle}\nChapter: ${params.chapterTitle}\nDifficulty: ${difficulty}\n\nCHAPTER CONTENT:\n${params.chapterContent.slice(0, 18000)}`
+    prompt: `Course: ${params.courseTitle}\nChapter: ${params.chapterTitle}\nDifficulty: ${difficulty}\n\nCHAPTER CONTENT:\n${params.chapterContent.slice(0, AI_TUNING.quizMaxChapterChars)}`
   });
 
   const promptTokens = usage.promptTokens || 0;
