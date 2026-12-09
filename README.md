@@ -4,8 +4,6 @@
 
 Tool School combines long-form engineering courses with retrieval-augmented AI guidance. Learners read structured Markdown chapters, ask questions grounded exclusively in their enrolled course, generate quizzes and summaries, and track progress. Creators publish through a dedicated studio, upload PDFs, monitor indexing, and review revenue. Billing supports one-time course purchases and AI subscription plans.
 
-> This README documents the project without publishing demo credentials, production secrets, or private environment values.
-
 ---
 
 ## Features
