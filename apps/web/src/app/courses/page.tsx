@@ -37,12 +37,17 @@ export default async function CoursesCatalogPage({
     apiParams.set('level', params.level.trim());
   }
 
-  const payload = await apiPublicServerFetch<CoursesApiResponse>(
-    `/api/courses?${apiParams.toString()}`,
-    { tags: ['courses'] }
-  ).catch(() => null);
+  const [payload, freePayload] = await Promise.all([
+    apiPublicServerFetch<CoursesApiResponse>(`/api/courses?${apiParams.toString()}`, {
+      tags: ['courses']
+    }).catch(() => null),
+    apiPublicServerFetch<CoursesApiResponse>('/api/courses?freeOnly=true&limit=1', {
+      tags: ['courses']
+    }).catch(() => null)
+  ]);
 
   const courses = payload?.items ?? [];
+  const freeLeadMagnet = freePayload?.items?.[0] ?? null;
   const categories = payload?.categories ?? [...COURSE_CATEGORIES];
   const pagination = payload?.pagination ?? {
     page: pageNumber,
@@ -64,6 +69,7 @@ export default async function CoursesCatalogPage({
 
       <CourseCatalogClient
         courses={courses}
+        freeLeadMagnet={freeLeadMagnet}
         categories={categories}
         pagination={pagination}
         initialQuery={params.q ?? ''}

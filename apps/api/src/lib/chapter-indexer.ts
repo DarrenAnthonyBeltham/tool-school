@@ -3,8 +3,8 @@ import {
   extractPdfPages,
   generateEmbeddings
 } from '@tool-school/ai';
-import { chapterChunks, chapters, courses } from '@tool-school/db';
-import { eq } from 'drizzle-orm';
+import { chapterChunks, chapters, courseLabs, courses } from '@tool-school/db';
+import { and, asc, eq, isNull, or } from 'drizzle-orm';
 import { env } from '../env';
 import { db } from './db';
 import { triggerWebRevalidation } from './revalidate';
@@ -25,6 +25,7 @@ export async function indexChapterById(params: {
     .select({
       id: chapters.id,
       courseId: chapters.courseId,
+      position: chapters.position,
       title: chapters.title,
       contentMd: chapters.contentMd,
       pdfKey: chapters.pdfKey
@@ -49,9 +50,58 @@ export async function indexChapterById(params: {
     pdfPages = await extractPdfPages(pdfBuffer);
   }
 
+  const firstChapterRows = await db
+    .select({ id: chapters.id })
+    .from(chapters)
+    .where(eq(chapters.courseId, chapter.courseId))
+    .orderBy(asc(chapters.position))
+    .limit(1);
+
+  const isFirstChapter = firstChapterRows[0]?.id === chapter.id;
+
+  const attachedLabs = await db
+    .select({
+      title: courseLabs.title,
+      summary: courseLabs.summary,
+      instructionsMd: courseLabs.instructionsMd,
+      deliverableChecklist: courseLabs.deliverableChecklist,
+      estimatedMinutes: courseLabs.estimatedMinutes
+    })
+    .from(courseLabs)
+    .where(
+      isFirstChapter
+        ? and(
+            eq(courseLabs.courseId, chapter.courseId),
+            or(eq(courseLabs.chapterId, chapter.id), isNull(courseLabs.chapterId))
+          )
+        : and(eq(courseLabs.courseId, chapter.courseId), eq(courseLabs.chapterId, chapter.id))
+    )
+    .orderBy(asc(courseLabs.position));
+
+  const labMarkdownSection = attachedLabs
+    .map((lab) => {
+      const checklistLines = lab.deliverableChecklist
+        .map((item, idx) => `${idx + 1}. ${item}`)
+        .join('\n');
+      return [
+        `## [Hands-On Lab] ${lab.title}`,
+        `Estimated duration: ${lab.estimatedMinutes} minutes.`,
+        lab.summary,
+        '### Lab Instructions',
+        lab.instructionsMd,
+        '### Required Deliverables',
+        checklistLines
+      ].join('\n\n');
+    })
+    .join('\n\n');
+
+  const combinedMarkdown = labMarkdownSection
+    ? `${chapter.contentMd}\n\n${labMarkdownSection}`
+    : chapter.contentMd;
+
   const chunks = chunkChapterContent({
     chapterTitle: chapter.title,
-    markdown: chapter.contentMd,
+    markdown: combinedMarkdown,
     pdfPages
   });
 

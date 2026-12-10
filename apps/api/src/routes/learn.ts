@@ -1,10 +1,18 @@
-import { chapterProgress, chapters, courses, users } from '@tool-school/db';
+import {
+  certificates,
+  chapterProgress,
+  chapters,
+  courseLabs,
+  courses,
+  labSubmissions,
+  users
+} from '@tool-school/db';
 import {
   AppError,
   canReadChapter,
   updateChapterProgressSchema
 } from '@tool-school/shared';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
@@ -38,21 +46,54 @@ learnRoutes.get('/:courseSlug', async (c) => {
     throw new AppError('NOT_FOUND', 404, 'Course not found');
   }
 
-  const [courseChapters, hasActiveEnrollment, freshUserRows] = await Promise.all([
-    db
-      .select()
-      .from(chapters)
-      .where(eq(chapters.courseId, course.id))
-      .orderBy(asc(chapters.position)),
-    user ? hasActiveEnrollmentCached(user.id, course.id) : Promise.resolve(false),
-    user
-      ? db
-          .select({ planTier: users.planTier })
-          .from(users)
-          .where(eq(users.id, user.id))
-          .limit(1)
-      : Promise.resolve([])
-  ]);
+  const [courseChapters, hasActiveEnrollment, freshUserRows, labs, existingCertRows] =
+    await Promise.all([
+      db
+        .select()
+        .from(chapters)
+        .where(eq(chapters.courseId, course.id))
+        .orderBy(asc(chapters.position)),
+      user ? hasActiveEnrollmentCached(user.id, course.id) : Promise.resolve(false),
+      user
+        ? db
+            .select({ planTier: users.planTier })
+            .from(users)
+            .where(eq(users.id, user.id))
+            .limit(1)
+        : Promise.resolve([]),
+      db
+        .select()
+        .from(courseLabs)
+        .where(eq(courseLabs.courseId, course.id))
+        .orderBy(asc(courseLabs.position)),
+      user
+        ? db
+            .select({
+              id: certificates.id,
+              certificateCode: certificates.certificateCode,
+              issuedAt: certificates.issuedAt,
+              completedChapters: certificates.completedChapters,
+              completedLabs: certificates.completedLabs,
+              averageQuizScore: certificates.averageQuizScore
+            })
+            .from(certificates)
+            .where(and(eq(certificates.userId, user.id), eq(certificates.courseId, course.id)))
+            .limit(1)
+        : Promise.resolve([])
+    ]);
+
+  const effectiveEnrollment = hasActiveEnrollment || isOwnerOrAdmin;
+  const labIds = labs.map((item) => item.id);
+  const labSubRows =
+    user && effectiveEnrollment && labIds.length > 0
+      ? await db
+          .select()
+          .from(labSubmissions)
+          .where(
+            and(eq(labSubmissions.userId, user.id), inArray(labSubmissions.labId, labIds))
+          )
+      : [];
+  const labSubMap = new Map(labSubRows.map((item) => [item.labId, item]));
 
   const viewerPlanTier = freshUserRows[0]?.planTier ?? user?.planTier ?? 'FREE';
   const viewerPlan = getApiPlanDefinition(viewerPlanTier);
@@ -104,6 +145,43 @@ learnRoutes.get('/:courseSlug', async (c) => {
   });
 
   const completedCount = chaptersWithAccess.filter((item) => item.isCompleted).length;
+  const labItems = labs.map((lab) => ({
+    id: lab.id,
+    courseId: lab.courseId,
+    chapterId: lab.chapterId,
+    position: lab.position,
+    title: lab.title,
+    slug: lab.slug,
+    summary: lab.summary,
+    instructionsMd: effectiveEnrollment ? lab.instructionsMd : null,
+    starterRepoUrl: effectiveEnrollment ? lab.starterRepoUrl : null,
+    deliverableChecklist: lab.deliverableChecklist,
+    estimatedMinutes: lab.estimatedMinutes,
+    submission: effectiveEnrollment ? (labSubMap.get(lab.id) ?? null) : null
+  }));
+  const passedLabsCount = labItems.filter((item) => item.submission?.status === 'PASSED').length;
+  const submittedLabsCount = labItems.filter(
+    (item) => item.submission?.status === 'SUBMITTED'
+  ).length;
+  const needsRevisionLabsCount = labItems.filter(
+    (item) => item.submission?.status === 'NEEDS_REVISION'
+  ).length;
+  const totalChaptersCount = chaptersWithAccess.length;
+  const totalLabsCount = labItems.length;
+  const chaptersComplete = totalChaptersCount > 0 && completedCount >= totalChaptersCount;
+  const labsComplete = passedLabsCount >= totalLabsCount;
+  const certificateEligible = effectiveEnrollment && chaptersComplete && labsComplete;
+
+  let certificateIneligibleReason: string | null = null;
+  if (!effectiveEnrollment) {
+    certificateIneligibleReason = 'Enroll in this playbook to earn a certificate.';
+  } else if (!chaptersComplete && !labsComplete) {
+    certificateIneligibleReason = `Complete all ${totalChaptersCount} chapters (${completedCount}/${totalChaptersCount}) and pass creator review on all ${totalLabsCount} lab(s) (${passedLabsCount}/${totalLabsCount}).`;
+  } else if (!chaptersComplete) {
+    certificateIneligibleReason = `Complete all ${totalChaptersCount} chapters (${completedCount}/${totalChaptersCount}).`;
+  } else if (!labsComplete) {
+    certificateIneligibleReason = `Pass creator review on all ${totalLabsCount} hands-on lab(s) (${passedLabsCount}/${totalLabsCount} verified).`;
+  }
 
   return c.json({
     course: {
@@ -116,19 +194,35 @@ learnRoutes.get('/:courseSlug', async (c) => {
       priceIdr: course.priceIdr,
       creatorId: course.creatorId
     },
-    hasActiveEnrollment: hasActiveEnrollment || isOwnerOrAdmin,
+    hasActiveEnrollment: effectiveEnrollment,
     viewerPlan: {
       planTier: viewerPlanTier,
       planName: viewerPlan.name,
       entitlements: viewerPlan.entitlements
     },
+    certificate: existingCertRows[0] ?? null,
+    certificateEligibility: {
+      eligible: certificateEligible,
+      reason: certificateIneligibleReason,
+      completedChapters: completedCount,
+      totalChapters: totalChaptersCount,
+      passedLabs: passedLabsCount,
+      totalLabs: totalLabsCount
+    },
+    labs: labItems,
+    labProgress: {
+      totalCount: totalLabsCount,
+      passedCount: passedLabsCount,
+      submittedCount: submittedLabsCount,
+      needsRevisionCount: needsRevisionLabsCount
+    },
     progress: {
       completedCount,
-      totalCount: chaptersWithAccess.length,
+      totalCount: totalChaptersCount,
       percent:
-        chaptersWithAccess.length === 0
+        totalChaptersCount === 0
           ? 0
-          : Math.round((completedCount / chaptersWithAccess.length) * 100)
+          : Math.round((completedCount / totalChaptersCount) * 100)
     },
     chapters: chaptersWithAccess
   });

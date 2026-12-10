@@ -46,6 +46,7 @@ services:
     environment:
       NODE_ENV: production
       API_PORT: 4000
+      REQUIRE_WORKER_HEARTBEAT: ${REQUIRE_WORKER_HEARTBEAT:-true}
       DATABASE_URL: postgresql://${POSTGRES_USER:-toolschool}:${POSTGRES_PASSWORD:-toolschool_prod_password}@postgres:5432/${POSTGRES_DB:-toolschool}
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://minio:9000

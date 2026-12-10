@@ -15,6 +15,9 @@ function mapStripeOutcome(eventType: string, paymentStatus?: string): VerifiedPa
   if (eventType === 'checkout.session.async_payment_succeeded') {
     return 'PAID';
   }
+  if (eventType === 'charge.refunded' || eventType === 'charge.dispute.created') {
+    return 'REFUNDED';
+  }
   if (eventType === 'checkout.session.expired') {
     return 'EXPIRED';
   }

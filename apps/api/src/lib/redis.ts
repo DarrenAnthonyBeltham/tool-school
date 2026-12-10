@@ -20,6 +20,10 @@ export function getMonthlyQuotaCacheKey(userId: string, yearMonth: string): stri
   return `ts:quota:${userId}:${yearMonth}`;
 }
 
+export function getMonthlyQuizQuotaCacheKey(userId: string, yearMonth: string): string {
+  return `ts:quota:quiz:${userId}:${yearMonth}`;
+}
+
 export function getUserPlanCacheKey(userId: string): string {
   return `ts:plan:${userId}`;
 }
@@ -36,7 +40,8 @@ export async function invalidateUserBillingCaches(
 ): Promise<void> {
   const keys = [
     getUserPlanCacheKey(userId),
-    getMonthlyQuotaCacheKey(userId, getCurrentYearMonth())
+    getMonthlyQuotaCacheKey(userId, getCurrentYearMonth()),
+    getMonthlyQuizQuotaCacheKey(userId, getCurrentYearMonth())
   ];
 
   if (courseId) {

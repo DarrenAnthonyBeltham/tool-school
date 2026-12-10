@@ -6,12 +6,21 @@ import { auth } from './lib/auth';
 import { sessionMiddleware } from './middleware/auth';
 import { errorHandler } from './middleware/error-handler';
 import { requestContextMiddleware } from './middleware/request-context';
+import { adminRoutes } from './routes/admin';
 import { aiRoutes } from './routes/ai';
+import { analyticsRoutes } from './routes/analytics';
 import { billingRoutes } from './routes/billing';
+import { certificateRoutes } from './routes/certificates';
 import { checkoutRoutes } from './routes/checkout';
 import { courseRoutes } from './routes/courses';
 import { healthRoutes } from './routes/health';
+import { labRoutes } from './routes/labs';
 import { learnRoutes } from './routes/learn';
+import {
+  notificationRoutes,
+  publicNotificationRoutes
+} from './routes/notifications';
+import { reviewRoutes } from './routes/reviews';
 import { studioRoutes } from './routes/studio';
 import { webhookRoutes } from './routes/webhooks';
 import type { AppBindings } from './types';
@@ -50,6 +59,13 @@ export function createApp() {
 
   app.route('/', healthRoutes);
   app.route('/api/courses', courseRoutes);
+  app.route('/api/reviews', reviewRoutes);
+  app.route('/api/labs', labRoutes);
+  app.route('/api/certificates', certificateRoutes);
+  app.route('/api/notifications/unsubscribe', publicNotificationRoutes);
+  app.route('/api/notifications', notificationRoutes);
+  app.route('/api/analytics', analyticsRoutes);
+  app.route('/api/admin', adminRoutes);
   app.route('/api/studio', studioRoutes);
   app.route('/api/learn', learnRoutes);
   app.route('/api/checkout', checkoutRoutes);

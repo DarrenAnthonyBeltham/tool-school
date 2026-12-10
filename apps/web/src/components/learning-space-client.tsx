@@ -2,21 +2,33 @@
 
 import { Badge, Button, Progress } from '@tool-school/ui';
 import {
+  Award,
+  BookOpen,
   CheckCircle2,
   Circle,
   FileDown,
+  Loader2,
   Lock,
   PanelLeft,
-  Sparkles
+  Sparkles,
+  Wrench
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRef, useState } from 'react';
+import { trackAnalyticsEvent } from '@/lib/analytics';
 import { apiClientFetch, ClientApiError } from '@/lib/api-client';
-import type { LearnChapterItem, LearnWorkspaceResponse } from '@/lib/api-types';
+import type {
+  CertificateSummary,
+  CourseLabItem,
+  LabSubmissionRecord,
+  LearnChapterItem,
+  LearnWorkspaceResponse
+} from '@/lib/api-types';
 import { formatIdr } from '@/lib/format';
 import { AiTutorDrawer } from './ai-tutor-drawer';
 import { AutoQuizDialog } from './auto-quiz-dialog';
 import { ChapterSummaryDialog } from './chapter-summary-dialog';
+import { CourseLabsPanel } from './course-labs-panel';
 import { MarkdownRenderer } from './markdown-renderer';
 
 export function LearningSpaceClient({
@@ -30,6 +42,14 @@ export function LearningSpaceClient({
 }) {
   const readerTopRef = useRef<HTMLDivElement | null>(null);
   const [chapters, setChapters] = useState<LearnChapterItem[]>(workspace.chapters);
+  const [labs, setLabs] = useState<CourseLabItem[]>(workspace.labs ?? []);
+  const [certificate, setCertificate] = useState<CertificateSummary | null>(
+    workspace.certificate ?? null
+  );
+  const [activeView, setActiveView] = useState<'chapters' | 'labs'>('chapters');
+  const [claimingCert, setClaimingCert] = useState(false);
+  const [claimIsPublic, setClaimIsPublic] = useState(true);
+
   const initialSelected =
     chapters.find((item) => item.slug === initialChapterSlug) ?? chapters[0] ?? null;
 
@@ -46,8 +66,17 @@ export function LearningSpaceClient({
   const completedCount = chapters.filter((item) => item.isCompleted).length;
   const progressPercent =
     chapters.length === 0 ? 0 : Math.round((completedCount / chapters.length) * 100);
+  const passedLabCount = labs.filter((item) => item.submission?.status === 'PASSED').length;
+  const chaptersComplete = chapters.length > 0 && completedCount >= chapters.length;
+  const labsComplete = passedLabCount >= labs.length;
+  const canClaimCertificate =
+    isAuthenticated &&
+    workspace.hasActiveEnrollment &&
+    chaptersComplete &&
+    labsComplete;
 
   function selectChapter(chapter: LearnChapterItem) {
+    setActiveView('chapters');
     setActiveChapterId(chapter.id);
     const nextUrl = `/learn/${workspace.course.slug}/${chapter.slug}`;
     if (typeof window !== 'undefined' && window.location.pathname !== nextUrl) {
@@ -90,6 +119,14 @@ export function LearningSpaceClient({
           body: JSON.stringify({ isCompleted: nextState })
         }
       );
+      if (nextState) {
+        trackAnalyticsEvent({
+          eventName: 'chapter_complete',
+          courseId: workspace.course.id,
+          courseSlug: workspace.course.slug,
+          metadata: { chapterId: chapter.id }
+        });
+      }
     } catch (error) {
       setChapters((prev) =>
         prev.map((item) =>
@@ -132,9 +169,48 @@ export function LearningSpaceClient({
     );
   }
 
+  function handleLabSubmissionSaved(labId: string, submission: LabSubmissionRecord) {
+    setLabs((prev) =>
+      prev.map((item) => (item.id === labId ? { ...item, submission } : item))
+    );
+  }
+
+  async function handleClaimCertificate() {
+    setClaimingCert(true);
+    setErrorMessage(null);
+
+    try {
+      const response = await apiClientFetch<{ certificate: CertificateSummary }>(
+        '/api/certificates/claim',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            courseSlug: workspace.course.slug,
+            isPublic: claimIsPublic
+          })
+        }
+      );
+      setCertificate(response.certificate);
+      trackAnalyticsEvent({
+        eventName: 'cert_claim',
+        courseId: workspace.course.id,
+        courseSlug: workspace.course.slug,
+        metadata: { certificateCode: response.certificate.certificateCode }
+      });
+    } catch (error) {
+      setErrorMessage(
+        error instanceof ClientApiError
+          ? error.message
+          : 'Unable to claim certificate right now.'
+      );
+    } finally {
+      setClaimingCert(false);
+    }
+  }
+
   return (
     <div className="flex min-h-[calc(100vh-3.5rem)] flex-col">
-      <div className="flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-950">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-950">
         <div className="flex items-center gap-3">
           <Button
             type="button"
@@ -154,21 +230,61 @@ export function LearningSpaceClient({
             </Link>
             <div className="flex items-center gap-2">
               <span className="font-mono text-[11px] text-zinc-500">
-                {completedCount}/{chapters.length} completed ({progressPercent}%)
+                {completedCount}/{chapters.length} chapters ({progressPercent}%)
               </span>
+              {labs.length > 0 && (
+                <span className="font-mono text-[11px] text-indigo-600 dark:text-indigo-400">
+                  · {passedLabCount}/{labs.length} labs
+                </span>
+              )}
             </div>
           </div>
         </div>
 
-        <Button
-          type="button"
-          variant={isTutorOpen ? 'primary' : 'outline'}
-          size="sm"
-          onClick={() => setIsTutorOpen((prev) => !prev)}
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          AI Tutor
-        </Button>
+        <div className="flex items-center gap-2">
+          {labs.length > 0 && (
+            <div
+              role="group"
+              aria-label="Workspace view"
+              className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
+            >
+              <button
+                type="button"
+                onClick={() => setActiveView('chapters')}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  activeView === 'chapters'
+                    ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                    : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400'
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                Chapters
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('labs')}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  activeView === 'labs'
+                    ? 'bg-white text-indigo-700 shadow-xs dark:bg-zinc-800 dark:text-indigo-300'
+                    : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400'
+                }`}
+              >
+                <Wrench className="h-3.5 w-3.5" />
+                Projects &amp; Labs ({passedLabCount}/{labs.length})
+              </button>
+            </div>
+          )}
+
+          <Button
+            type="button"
+            variant={isTutorOpen ? 'primary' : 'outline'}
+            size="sm"
+            onClick={() => setIsTutorOpen((prev) => !prev)}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            AI Tutor
+          </Button>
+        </div>
       </div>
 
       <div className="flex flex-1">
@@ -182,9 +298,86 @@ export function LearningSpaceClient({
               <Progress value={progressPercent} />
             </div>
 
-            <nav className="flex flex-col gap-1">
+            {certificate ? (
+              <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-500/30 dark:bg-emerald-500/10">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                  <Award className="h-4 w-4" />
+                  Certificate Earned
+                </p>
+                <p className="mt-1 font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
+                  {certificate.certificateCode}
+                </p>
+                <Button size="sm" variant="outline" className="mt-2.5 w-full" asChild>
+                  <Link href={`/certificates/${certificate.certificateCode}`}>
+                    View &amp; Download PDF
+                  </Link>
+                </Button>
+              </div>
+            ) : canClaimCertificate ? (
+              <div className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 dark:border-indigo-500/30 dark:bg-indigo-500/10">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-indigo-900 dark:text-indigo-200">
+                  <Award className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                  Ready for Certificate
+                </p>
+                <p className="mt-1 text-[11px] text-indigo-800/80 dark:text-indigo-300">
+                  All chapters{labs.length > 0 ? ` and ${labs.length} verified lab(s)` : ''} completed! Issue your verifiable Tool School credential.
+                </p>
+                <label className="mt-2.5 flex cursor-pointer items-start gap-2 text-[11px] leading-snug text-indigo-900/90 dark:text-indigo-200">
+                  <input
+                    type="checkbox"
+                    checked={claimIsPublic}
+                    onChange={(event) => setClaimIsPublic(event.target.checked)}
+                    className="mt-0.5 h-3.5 w-3.5 rounded border-indigo-300 accent-indigo-600"
+                  />
+                  <span>
+                    Make publicly verifiable by code (anyone with the code can verify &amp; download the PDF; toggle privacy anytime).
+                  </span>
+                </label>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={claimingCert}
+                  onClick={() => void handleClaimCertificate()}
+                  className="mt-2.5 w-full"
+                >
+                  {claimingCert ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Issuing...
+                    </>
+                  ) : (
+                    'Claim Certificate'
+                  )}
+                </Button>
+              </div>
+            ) : isAuthenticated &&
+              workspace.hasActiveEnrollment &&
+              chaptersComplete &&
+              !labsComplete ? (
+              <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-500/30 dark:bg-amber-500/10">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                  <Wrench className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                  Lab Verification Required
+                </p>
+                <p className="mt-1 text-[11px] text-amber-800/90 dark:text-amber-300">
+                  Chapters done! Pass creator review on {labs.length - passedLabCount} more lab(s) ({passedLabCount}/{labs.length} verified) to unlock your certificate.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setActiveView('labs')}
+                  className="mt-2.5 w-full"
+                >
+                  Open Hands-On Labs
+                </Button>
+              </div>
+            ) : null}
+
+            <nav aria-label="Course chapters" className="flex flex-col gap-1">
               {chapters.map((chapter) => {
-                const isActive = chapter.id === activeChapterId;
+                const isActive =
+                  activeView === 'chapters' && chapter.id === activeChapterId;
                 return (
                   <button
                     key={chapter.id}
@@ -220,6 +413,31 @@ export function LearningSpaceClient({
                 );
               })}
             </nav>
+
+            {labs.length > 0 && (
+              <div className="mt-5 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+                <p className="mb-2 px-3 font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Hands-On Labs
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('labs')}
+                  className={`flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${
+                    activeView === 'labs'
+                      ? 'bg-indigo-50 text-indigo-900 dark:bg-indigo-500/15 dark:text-indigo-200'
+                      : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Wrench className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                    Project Deliverables
+                  </span>
+                  <span className="font-mono text-[11px]">
+                    {passedLabCount}/{labs.length}
+                  </span>
+                </button>
+              </div>
+            )}
           </aside>
         )}
 
@@ -230,7 +448,14 @@ export function LearningSpaceClient({
             </div>
           )}
 
-          {!activeChapter ? (
+          {activeView === 'labs' ? (
+            <CourseLabsPanel
+              courseSlug={workspace.course.slug}
+              labs={labs}
+              hasActiveEnrollment={workspace.hasActiveEnrollment}
+              onSubmissionSaved={handleLabSubmissionSaved}
+            />
+          ) : !activeChapter ? (
             <div className="mx-auto max-w-[70ch] text-center text-sm text-zinc-500">
               This course has no chapters yet.
             </div>
@@ -241,8 +466,7 @@ export function LearningSpaceClient({
                 Enroll to unlock &quot;{activeChapter.title}&quot;
               </h2>
               <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                Purchase lifetime access to read all paid chapters, download attached PDFs, and
-                study with the course-scoped AI Tutor.
+                Unlock lifetime access to read all chapters, complete hands-on project labs, earn your certificate, and study with the AI Tutor.
               </p>
               <Button className="mt-5" asChild>
                 <Link href={`/billing/checkout/${workspace.course.slug}`}>

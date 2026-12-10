@@ -6,6 +6,10 @@ import {
   COURSE_LEVELS,
   COURSE_STATUSES,
   ENROLLMENT_STATUSES,
+  LAB_SUBMISSION_STATUSES,
+  NOTIFICATION_CHANNELS,
+  NOTIFICATION_EVENT_TYPES,
+  NOTIFICATION_STATUSES,
   ORDER_STATUSES,
   ORDER_TYPES,
   PAYMENT_PROVIDERS,
@@ -24,3 +28,19 @@ export const orderTypeEnum = pgEnum('order_type', ORDER_TYPES);
 export const orderStatusEnum = pgEnum('order_status', ORDER_STATUSES);
 export const paymentProviderEnum = pgEnum('payment_provider', PAYMENT_PROVIDERS);
 export const aiActionTypeEnum = pgEnum('ai_action_type', AI_ACTION_TYPES);
+export const labSubmissionStatusEnum = pgEnum(
+  'lab_submission_status',
+  LAB_SUBMISSION_STATUSES
+);
+export const notificationChannelEnum = pgEnum(
+  'notification_channel',
+  NOTIFICATION_CHANNELS
+);
+export const notificationEventTypeEnum = pgEnum(
+  'notification_event_type',
+  NOTIFICATION_EVENT_TYPES
+);
+export const notificationStatusEnum = pgEnum(
+  'notification_status',
+  NOTIFICATION_STATUSES
+);

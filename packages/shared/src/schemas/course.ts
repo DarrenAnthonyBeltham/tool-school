@@ -17,6 +17,10 @@ export const courseCatalogQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
   category: z.string().trim().max(64).optional(),
   level: courseLevelSchema.optional(),
+  freeOnly: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(12)
 });

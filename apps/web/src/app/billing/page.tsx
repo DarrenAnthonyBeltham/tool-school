@@ -32,6 +32,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { ManagePlanDialog } from '@/components/manage-plan-dialog';
+import { NotificationPreferencesCard } from '@/components/notification-preferences-card';
 import { PaymentSuccessModal } from '@/components/payment-success-modal';
 import { getPublicApiUrl } from '@/lib/api-client';
 import type { BillingOverviewResponse } from '@/lib/api-types';
@@ -450,6 +451,8 @@ export default function BillingPage() {
               </CardContent>
             </Card>
           </div>
+
+          <NotificationPreferencesCard />
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">

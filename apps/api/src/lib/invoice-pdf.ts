@@ -23,6 +23,8 @@ export interface InvoicePdfInput {
   provider: PaymentProviderName;
   providerRef: string | null;
   paidAt: Date;
+  vatPercent?: number;
+  companyNpwp?: string | null;
 }
 
 function formatInvoiceIdr(amount: number): string {
@@ -60,7 +62,10 @@ export async function generateInvoicePdfBuffer(input: InvoicePdfInput): Promise<
     });
 
     doc.fontSize(20).fillColor('#18181B').text('TOOL SCHOOL', { continued: false });
-    doc.fontSize(10).fillColor('#71717A').text('Technical Playbooks & AI-Guided Learning SaaS');
+    doc.fontSize(10).fillColor('#71717A').text('PT Tool School Edukasi Teknologi · Technical Playbooks & Verified Labs');
+    if (input.companyNpwp && input.companyNpwp.trim().length > 0) {
+      doc.fontSize(9).fillColor('#71717A').text(`NPWP: ${input.companyNpwp.trim()}`);
+    }
 
     doc.moveDown(1.5);
     doc.fontSize(16).fillColor('#18181B').text('PAYMENT INVOICE');
@@ -103,12 +108,42 @@ export async function generateInvoicePdfBuffer(input: InvoicePdfInput): Promise<
     doc.moveTo(54, doc.y).lineTo(541, doc.y).strokeColor('#E4E4E7').stroke();
     doc.moveDown(1);
 
+    const vatPercent = input.vatPercent ?? 0;
+    if (vatPercent > 0 && input.amountIdr > 0) {
+      const dppIdr = Math.round(input.amountIdr / (1 + vatPercent / 100));
+      const vatIdr = input.amountIdr - dppIdr;
+
+      const subY = doc.y;
+      doc.fontSize(10).fillColor('#52525B').text('Subtotal (DPP)', 330, subY);
+      doc.fontSize(10).fillColor('#52525B').text(formatInvoiceIdr(dppIdr), 430, subY, {
+        width: 111,
+        align: 'right'
+      });
+      doc.moveDown(0.5);
+
+      const vatY = doc.y;
+      doc.fontSize(10).fillColor('#52525B').text(`PPN (${vatPercent}%)`, 330, vatY);
+      doc.fontSize(10).fillColor('#52525B').text(formatInvoiceIdr(vatIdr), 430, vatY, {
+        width: 111,
+        align: 'right'
+      });
+      doc.moveDown(0.8);
+    }
+
     const totalY = doc.y;
     doc.fontSize(12).fillColor('#18181B').text('Total Paid', 330, totalY);
     doc.fontSize(12).fillColor('#18181B').text(formatInvoiceIdr(input.amountIdr), 430, totalY, {
       width: 111,
       align: 'right'
     });
+
+    if (vatPercent <= 0) {
+      doc.moveDown(0.6);
+      doc
+        .fontSize(9)
+        .fillColor('#71717A')
+        .text('Tax status: Non-PKP (PPN 0% — not subject to Indonesian VAT).', 54, doc.y);
+    }
 
     if (input.orderType === 'COURSE_PURCHASE') {
       doc.moveDown(0.8);

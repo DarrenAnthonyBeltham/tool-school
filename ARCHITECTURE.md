@@ -60,3 +60,17 @@ Rule of isolation: `apps/web` never imports `packages/db` or `packages/ai`. All 
 * **Error Tracking**: Sentry (`@sentry/node` on API + Worker, `@sentry/browser` on Next.js error boundaries) auto-enables when `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN` are configured.
 * **Health Probes**: `GET /health` (liveness) and `GET /health/ready` (PostgreSQL `SELECT 1` + Redis `PING` latency checks).
 * **Deployment (`docker-compose.prod.yml`)**: Caddy terminates TLS and proxies `/api/*` and `/health*` to `api:4000` and all UI routes to `web:3000`, backed by PostgreSQL 16 (`pgvector`), Redis 7, MinIO/R2, and the BullMQ `worker` container.
+
+## Production Operations & Database Requirements
+
+* **Minimum PostgreSQL Version (PostgreSQL 12+, Recommended PG 16 + `pgvector`)**: Drizzle migrations `0001`, `0003`, and `0004` execute `ALTER TYPE ... ADD VALUE IF NOT EXISTS` inside migration transactions, which requires PostgreSQL 12 or newer. CI verifies `pnpm db:check` and `pnpm db:migrate` against a clean empty `pgvector/pgvector:pg16` database on every push.
+* **Background Worker Deployment & Heartbeat**: Background BullMQ workers handle chapter/lab RAG indexing, notification dispatch retries, daily progress nudge sweeps, and subscription renewal/expiry sweeps.
+  * For single-container PaaS deployments (Railway, Render, Fly.io), set `EMBED_WORKER=true` on the API service so all workers run embedded alongside the HTTP server.
+  * For split-service deployments (`docker-compose.prod.yml`), run `pnpm worker` as a dedicated service. The worker writes a 90-second Redis heartbeat (`ts:worker:heartbeat`) every 30 seconds, exposed on `/health/ready`. Set `REQUIRE_WORKER_HEARTBEAT=true` to fail API boot if no worker heartbeat is active. If a heartbeat disappears mid-flight, notification enqueueing logs an error and falls back to awaited direct delivery so critical receipts are not silently lost.
+* **Email Authentication (Resend) & WhatsApp Templates (Meta Cloud API / Fonnte)**:
+  * Configure SPF, DKIM, and DMARC DNS records for your sending domain in Resend before enabling `RESEND_API_KEY` and `EMAIL_FROM`. Every emailed receipt includes a 7-day HMAC-SHA256 signed public PDF invoice link (`/api/billing/invoices/public/:token`) and `List-Unsubscribe` header pointing to `/billing#notifications`.
+  * Meta WhatsApp Cloud API requires pre-approved message templates (`WHATSAPP_TEMPLATE_WELCOME`, `WHATSAPP_TEMPLATE_LAB_COMPLETED`, `WHATSAPP_TEMPLATE_CERTIFICATE`, `WHATSAPP_TEMPLATE_NUDGE`) for business-initiated messages outside the 24-hour customer window. If a Meta template send fails, the API logs the exact Meta error body and automatically falls back to Email delivery.
+* **Subscription Lifecycle, Refunds & Re-Enrollment Policy**:
+  * Paid AI subscriptions (`PRO` / `MAX`) set `users.plan_expires_at` (`+30d` Monthly, `+365d` Annual). The daily `subscription-lifecycle-sweep` job sends renewal reminders 3 days before expiry and downgrades expired accounts back to `FREE` while clearing Redis plan caches.
+  * Midtrans (`refund` / `chargeback`) and Stripe (`charge.refunded` / `charge.dispute.created`) webhooks transition orders to `REFUNDED`, revoke course enrollments (`status = 'REVOKED'`), or downgrade subscriptions to `FREE`.
+  * Re-enrolling in a previously revoked course reactivates the enrollment with `enrolled_at = now()` while intentionally preserving historical `chapter_progress` and `lab_submissions` so learners keep their prior work.

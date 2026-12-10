@@ -28,6 +28,12 @@ export async function SiteHeader() {
               Courses
             </Link>
             <Link
+              href="/showcase"
+              className="transition-colors hover:text-zinc-900 dark:hover:text-zinc-50"
+            >
+              Showcase
+            </Link>
+            <Link
               href="/pricing"
               className="transition-colors hover:text-zinc-900 dark:hover:text-zinc-50"
             >
@@ -39,6 +45,14 @@ export async function SiteHeader() {
                 className="transition-colors hover:text-zinc-900 dark:hover:text-zinc-50"
               >
                 My Learning
+              </Link>
+            )}
+            {user?.role === 'ADMIN' && (
+              <Link
+                href="/admin/moderation"
+                className="transition-colors hover:text-zinc-900 dark:hover:text-zinc-50"
+              >
+                Moderation
               </Link>
             )}
             <Link

@@ -29,7 +29,8 @@ export type CheckoutRequestInput = z.infer<typeof checkoutRequestSchema>;
 
 export const changeSubscriptionSchema = z.object({
   targetPlanTier: planTierSchema,
-  billingCycle: billingCycleSchema.optional().default('MONTHLY')
+  billingCycle: billingCycleSchema.optional().default('MONTHLY'),
+  immediate: z.boolean().optional().default(false)
 });
 
 export type ChangeSubscriptionInput = z.infer<typeof changeSubscriptionSchema>;

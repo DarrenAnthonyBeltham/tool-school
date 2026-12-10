@@ -22,6 +22,14 @@ export function formatCourseLevel(level: CourseLevel): string {
   }
 }
 
+export function formatDate(iso: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  }).format(new Date(iso));
+}
+
 export function getIndexStatusVariant(
   status: ChapterIndexStatus
 ): 'neutral' | 'warning' | 'success' | 'danger' {

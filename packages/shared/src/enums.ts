@@ -54,7 +54,7 @@ export const ORDER_TYPES = [
 export const orderTypeSchema = z.enum(ORDER_TYPES);
 export type OrderType = z.infer<typeof orderTypeSchema>;
 
-export const ORDER_STATUSES = ['PENDING', 'PAID', 'FAILED', 'EXPIRED'] as const;
+export const ORDER_STATUSES = ['PENDING', 'PAID', 'FAILED', 'EXPIRED', 'REFUNDED'] as const;
 export const orderStatusSchema = z.enum(ORDER_STATUSES);
 export type OrderStatus = z.infer<typeof orderStatusSchema>;
 
@@ -73,3 +73,40 @@ export type AiStudyMode = z.infer<typeof aiStudyModeSchema>;
 export const QUIZ_DIFFICULTIES = ['STANDARD', 'APPLIED', 'INTERVIEW'] as const;
 export const quizDifficultySchema = z.enum(QUIZ_DIFFICULTIES);
 export type QuizDifficulty = z.infer<typeof quizDifficultySchema>;
+
+export const LAB_SUBMISSION_STATUSES = ['SUBMITTED', 'PASSED', 'NEEDS_REVISION'] as const;
+export const labSubmissionStatusSchema = z.enum(LAB_SUBMISSION_STATUSES);
+export type LabSubmissionStatus = z.infer<typeof labSubmissionStatusSchema>;
+
+export const NOTIFICATION_CHANNELS = ['EMAIL', 'WHATSAPP'] as const;
+export const notificationChannelSchema = z.enum(NOTIFICATION_CHANNELS);
+export type NotificationChannel = z.infer<typeof notificationChannelSchema>;
+
+export const NOTIFICATION_EVENT_TYPES = [
+  'WELCOME_ENROLLMENT',
+  'LAB_COMPLETED',
+  'CERTIFICATE_ISSUED',
+  'PROGRESS_NUDGE'
+] as const;
+export const notificationEventTypeSchema = z.enum(NOTIFICATION_EVENT_TYPES);
+export type NotificationEventType = z.infer<typeof notificationEventTypeSchema>;
+
+export const NOTIFICATION_STATUSES = ['SENT', 'LOG_ONLY', 'SKIPPED', 'FAILED'] as const;
+export const notificationStatusSchema = z.enum(NOTIFICATION_STATUSES);
+export type NotificationStatus = z.infer<typeof notificationStatusSchema>;
+
+export const ANALYTICS_EVENT_NAMES = [
+  'page_view',
+  'pricing_view',
+  'free_enroll',
+  'checkout_start',
+  'chapter_complete',
+  'lab_submit',
+  'lab_pass',
+  'cert_claim',
+  'cert_share',
+  'paid_convert',
+  'referral_signup'
+] as const;
+export const analyticsEventNameSchema = z.enum(ANALYTICS_EVENT_NAMES);
+export type AnalyticsEventName = z.infer<typeof analyticsEventNameSchema>;

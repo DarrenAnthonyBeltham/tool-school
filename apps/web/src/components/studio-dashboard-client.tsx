@@ -281,6 +281,56 @@ export function StudioDashboardClient({
         </Card>
       </section>
 
+      {analytics.qualityScorecard && (
+        <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
+                Creator Quality Scorecard
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Hands-on lab verification turnaround (48h SLA target) and review pass rate.
+              </p>
+            </div>
+            {analytics.qualityScorecard.overdueSubmissionsCount > 0 && (
+              <Badge variant="danger">
+                {analytics.qualityScorecard.overdueSubmissionsCount} overdue (&gt;48h SLA)
+              </Badge>
+            )}
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-4">
+            <div className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950">
+              <p className="text-[11px] uppercase tracking-wider text-zinc-500">Lab Pass Rate</p>
+              <p className="mt-1 font-mono text-lg font-bold text-zinc-900 dark:text-zinc-50">
+                {analytics.qualityScorecard.passRatePercent !== null
+                  ? `${analytics.qualityScorecard.passRatePercent}%`
+                  : '—'}
+              </p>
+            </div>
+            <div className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950">
+              <p className="text-[11px] uppercase tracking-wider text-zinc-500">Avg Review Latency</p>
+              <p className="mt-1 font-mono text-lg font-bold text-zinc-900 dark:text-zinc-50">
+                {analytics.qualityScorecard.avgReviewLatencyHours !== null
+                  ? `${analytics.qualityScorecard.avgReviewLatencyHours}h`
+                  : '—'}
+              </p>
+            </div>
+            <div className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950">
+              <p className="text-[11px] uppercase tracking-wider text-zinc-500">Pending Review</p>
+              <p className="mt-1 font-mono text-lg font-bold text-amber-600 dark:text-amber-400">
+                {analytics.qualityScorecard.pendingReviewCount}
+              </p>
+            </div>
+            <div className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950">
+              <p className="text-[11px] uppercase tracking-wider text-zinc-500">Total Reviewed</p>
+              <p className="mt-1 font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                {analytics.qualityScorecard.totalReviewedSubmissions}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <h2 className="mb-3 text-base font-semibold text-zinc-900 dark:text-zinc-50">

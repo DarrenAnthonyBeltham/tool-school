@@ -1,18 +1,21 @@
+import { randomBytes } from 'node:crypto';
 import { aiUsageLogs, courses, enrollments, orders, users } from '@tool-school/db';
 import {
   AppError,
   calculateOrderFees,
   changeSubscriptionSchema,
+  claimReferralSchema,
   formatSubscriptionOrderLabel,
   getOrderTypeForPlanTier,
   isSubscriptionOrderType,
   resolvePlanTierFromOrder
 } from '@tool-school/shared';
-import { and, desc, eq, gte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../env';
 import { db } from '../lib/db';
 import { generateInvoicePdfBuffer } from '../lib/invoice-pdf';
+import { enqueueLifecycleNotification } from '../lib/notifications';
 import { getPaymentProvider } from '../lib/payments';
 import {
   getApiPlanCatalog,
@@ -20,7 +23,8 @@ import {
   getApiPlanDefinition,
   getApiPlanPriceIdr
 } from '../lib/plans';
-import { invalidateUserBillingCaches } from '../lib/redis';
+import { invalidateUserBillingCaches, redis } from '../lib/redis';
+import { buildPublicInvoiceUrl, verifyPublicInvoiceToken } from '../lib/signed-tokens';
 import { parseJsonBody, parseUuidParam } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
 import type { AppBindings } from '../types';
@@ -50,7 +54,8 @@ billingRoutes.get('/overview', requireAuth, async (c) => {
     db
       .select({
         planTier: users.planTier,
-        planBillingCycle: users.planBillingCycle
+        planBillingCycle: users.planBillingCycle,
+        planExpiresAt: users.planExpiresAt
       })
       .from(users)
       .where(eq(users.id, user.id))
@@ -105,6 +110,7 @@ billingRoutes.get('/overview', requireAuth, async (c) => {
 
   const planTier = freshUserRows[0]?.planTier ?? user.planTier;
   const billingCycle = freshUserRows[0]?.planBillingCycle ?? 'MONTHLY';
+  const planExpiresAt = freshUserRows[0]?.planExpiresAt ?? null;
   const plans = getApiPlanCatalog();
   const activePlan = getApiPlanDefinition(planTier);
 
@@ -120,6 +126,7 @@ billingRoutes.get('/overview', requireAuth, async (c) => {
     subscription: {
       planTier,
       billingCycle,
+      planExpiresAt: planExpiresAt ? planExpiresAt.toISOString() : null,
       aiProPriceIdr: env.AI_PRO_PRICE_IDR,
       aiMaxPriceIdr: env.AI_MAX_PRICE_IDR,
       activePlan,
@@ -147,7 +154,8 @@ billingRoutes.post('/subscription/change', requireAuth, async (c) => {
   const freshUserRows = await db
     .select({
       planTier: users.planTier,
-      planBillingCycle: users.planBillingCycle
+      planBillingCycle: users.planBillingCycle,
+      planExpiresAt: users.planExpiresAt
     })
     .from(users)
     .where(eq(users.id, user.id))
@@ -155,10 +163,21 @@ billingRoutes.post('/subscription/change', requireAuth, async (c) => {
 
   const currentTier = freshUserRows[0]?.planTier ?? user.planTier;
   const currentCycle = freshUserRows[0]?.planBillingCycle ?? 'MONTHLY';
+  const currentExpiresAt = freshUserRows[0]?.planExpiresAt ?? null;
 
   if (body.targetPlanTier === 'FREE') {
     if (currentTier === 'FREE') {
       throw new AppError('CONFLICT', 409, 'Your account is already on the Starter plan');
+    }
+
+    const now = new Date();
+    if (!body.immediate && currentExpiresAt && currentExpiresAt.getTime() > now.getTime()) {
+      return c.json({
+        mode: 'SCHEDULED_END_OF_CYCLE',
+        planTier: currentTier,
+        billingCycle: currentCycle,
+        effectiveAt: currentExpiresAt.toISOString()
+      });
     }
 
     await db
@@ -166,7 +185,8 @@ billingRoutes.post('/subscription/change', requireAuth, async (c) => {
       .set({
         planTier: 'FREE',
         planBillingCycle: 'MONTHLY',
-        updatedAt: new Date()
+        planExpiresAt: null,
+        updatedAt: now
       })
       .where(eq(users.id, user.id));
 
@@ -255,10 +275,58 @@ billingRoutes.post('/subscription/change', requireAuth, async (c) => {
   );
 });
 
-billingRoutes.get('/orders/:orderId/invoice', requireAuth, async (c) => {
-  const user = getAuthenticatedUser(c);
-  const orderId = parseUuidParam(c.req.param('orderId'), 'orderId');
+const PUBLIC_INVOICE_PDF_LIMIT_PER_MIN = 15;
+const fallbackInvoiceIpBuckets = new Map<string, { count: number; resetAt: number }>();
 
+function extractClientIp(headers: Headers): string {
+  const forwarded = headers.get('x-forwarded-for');
+  if (forwarded) {
+    return forwarded.split(',')[0]?.trim() || 'unknown';
+  }
+  return headers.get('x-real-ip')?.trim() || 'local';
+}
+
+async function enforcePublicInvoiceRateLimit(ip: string): Promise<void> {
+  const key = `ts:invoice:rl:${ip}`;
+  try {
+    const count = await redis.incr(key);
+    if (count === 1) {
+      await redis.expire(key, 60);
+    }
+    if (count > PUBLIC_INVOICE_PDF_LIMIT_PER_MIN) {
+      throw new AppError(
+        'RATE_LIMITED',
+        429,
+        'Too many invoice download requests from this IP. Please retry in a minute.'
+      );
+    }
+    return;
+  } catch (error) {
+    if (error instanceof AppError) {
+      throw error;
+    }
+  }
+
+  const now = Date.now();
+  const entry = fallbackInvoiceIpBuckets.get(key);
+  if (!entry || entry.resetAt <= now) {
+    fallbackInvoiceIpBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+    return;
+  }
+  entry.count += 1;
+  if (entry.count > PUBLIC_INVOICE_PDF_LIMIT_PER_MIN) {
+    throw new AppError(
+      'RATE_LIMITED',
+      429,
+      'Too many invoice download requests from this IP. Please retry in a minute.'
+    );
+  }
+}
+
+async function buildPaidOrderInvoicePdfResponse(
+  orderId: string,
+  ifNoneMatchHeader?: string | null
+): Promise<Response> {
   const rows = await db
     .select({
       order: orders,
@@ -277,16 +345,23 @@ billingRoutes.get('/orders/:orderId/invoice', requireAuth, async (c) => {
     throw new AppError('NOT_FOUND', 404, 'Order not found');
   }
 
-  if (record.order.userId !== user.id && user.role !== 'ADMIN') {
-    throw new AppError('FORBIDDEN', 403, 'You do not have access to this invoice');
-  }
-
   if (record.order.status !== 'PAID' || !record.order.paidAt) {
     throw new AppError(
       'CONFLICT',
       409,
       'Invoice is only available for settled PAID orders'
     );
+  }
+
+  const etag = `"inv-${record.order.id}-${record.order.paidAt.getTime()}"`;
+  if (ifNoneMatchHeader && ifNoneMatchHeader === etag) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        ETag: etag,
+        'Cache-Control': 'private, max-age=300'
+      }
+    });
   }
 
   const shortId = record.order.id.slice(0, 8).toUpperCase();
@@ -314,7 +389,9 @@ billingRoutes.get('/orders/:orderId/invoice', requireAuth, async (c) => {
     creatorNetIdr: record.order.creatorNetIdr,
     provider: record.order.provider,
     providerRef: record.order.providerRef,
-    paidAt: record.order.paidAt
+    paidAt: record.order.paidAt,
+    vatPercent: env.INVOICE_VAT_PERCENT,
+    companyNpwp: env.COMPANY_NPWP ?? null
   });
 
   return new Response(new Uint8Array(pdfBuffer), {
@@ -322,9 +399,111 @@ billingRoutes.get('/orders/:orderId/invoice', requireAuth, async (c) => {
     headers: {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="${invoiceNumber}.pdf"`,
-      'Cache-Control': 'private, no-store'
+      ETag: etag,
+      'Cache-Control': 'private, max-age=300'
     }
   });
+}
+
+billingRoutes.get('/invoices/public/:token', async (c) => {
+  await enforcePublicInvoiceRateLimit(extractClientIp(c.req.raw.headers));
+  const token = c.req.param('token');
+  const verified = verifyPublicInvoiceToken(token);
+  if (!verified) {
+    throw new AppError('UNAUTHORIZED', 401, 'Invoice link is invalid or expired');
+  }
+  return buildPaidOrderInvoicePdfResponse(
+    verified.orderId,
+    c.req.raw.headers.get('if-none-match')
+  );
+});
+
+billingRoutes.get('/referral', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+
+  const userRows = await db
+    .select({ referralCode: users.referralCode })
+    .from(users)
+    .where(eq(users.id, user.id))
+    .limit(1);
+
+  let code = userRows[0]?.referralCode ?? null;
+  if (!code) {
+    code = `TS-${randomBytes(4).toString('hex').toUpperCase()}`;
+    await db
+      .update(users)
+      .set({ referralCode: code, updatedAt: new Date() })
+      .where(eq(users.id, user.id));
+  }
+
+  const referredRows = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(users)
+    .where(eq(users.referredByUserId, user.id));
+
+  const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
+  return c.json({
+    referralCode: code,
+    referredCount: referredRows[0]?.count ?? 0,
+    shareUrl: `${appUrl}/courses/production-api-starter-kit-free-bootcamp?ref=${code}`
+  });
+});
+
+billingRoutes.post('/referral/claim', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  const body = await parseJsonBody(c, claimReferralSchema);
+  const normalizedCode = body.referralCode.trim().toUpperCase();
+
+  const [selfRows, referrerRows] = await Promise.all([
+    db
+      .select({ referredByUserId: users.referredByUserId })
+      .from(users)
+      .where(eq(users.id, user.id))
+      .limit(1),
+    db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.referralCode, normalizedCode))
+      .limit(1)
+  ]);
+
+  if (selfRows[0]?.referredByUserId) {
+    return c.json({ attributed: false, reason: 'already_attributed' });
+  }
+
+  const referrer = referrerRows[0];
+  if (!referrer || referrer.id === user.id) {
+    return c.json({ attributed: false, reason: 'invalid_code' });
+  }
+
+  await db
+    .update(users)
+    .set({ referredByUserId: referrer.id, updatedAt: new Date() })
+    .where(eq(users.id, user.id));
+
+  return c.json({ attributed: true, referralCode: normalizedCode });
+});
+
+billingRoutes.get('/orders/:orderId/invoice', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  const orderId = parseUuidParam(c.req.param('orderId'), 'orderId');
+
+  const rows = await db
+    .select({ userId: orders.userId })
+    .from(orders)
+    .where(eq(orders.id, orderId))
+    .limit(1);
+
+  const record = rows[0];
+  if (!record) {
+    throw new AppError('NOT_FOUND', 404, 'Order not found');
+  }
+
+  if (record.userId !== user.id && user.role !== 'ADMIN') {
+    throw new AppError('FORBIDDEN', 403, 'You do not have access to this invoice');
+  }
+
+  return buildPaidOrderInvoicePdfResponse(orderId);
 });
 
 billingRoutes.post('/orders/:orderId/verify', requireAuth, async (c) => {
@@ -358,15 +537,20 @@ billingRoutes.post('/orders/:orderId/verify', requireAuth, async (c) => {
 
   const settleOrder = async (providerRef: string | null) => {
     const now = new Date();
-    await db.transaction(async (tx) => {
-      await tx
+    const didTransition = await db.transaction(async (tx) => {
+      const updated = await tx
         .update(orders)
         .set({
           status: 'PAID',
           paidAt: now,
           providerRef: providerRef ?? record.order.providerRef
         })
-        .where(eq(orders.id, orderId));
+        .where(and(eq(orders.id, orderId), ne(orders.status, 'PAID')))
+        .returning({ id: orders.id });
+
+      if (!updated[0]) {
+        return false;
+      }
 
       if (record.order.orderType === 'COURSE_PURCHASE' && record.order.courseId) {
         const existing = await tx
@@ -396,18 +580,51 @@ billingRoutes.post('/orders/:orderId/verify', requireAuth, async (c) => {
       } else if (isSubscriptionOrderType(record.order.orderType)) {
         const resolvedTier =
           resolvePlanTierFromOrder(record.order.orderType, record.order.targetPlanTier) ?? 'PRO';
+        const resolvedCycle = record.order.billingCycle ?? 'MONTHLY';
+        const durationDays = resolvedCycle === 'ANNUAL' ? 365 : 30;
+        const planExpiresAt = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
         await tx
           .update(users)
           .set({
             planTier: resolvedTier,
-            planBillingCycle: record.order.billingCycle ?? 'MONTHLY',
+            planBillingCycle: resolvedCycle,
+            planExpiresAt,
             updatedAt: now
           })
           .where(eq(users.id, record.order.userId));
       }
+
+      return true;
     });
 
     await invalidateUserBillingCaches(record.order.userId, record.order.courseId);
+    if (
+      didTransition &&
+      record.order.orderType === 'COURSE_PURCHASE' &&
+      record.courseTitle &&
+      record.courseSlug
+    ) {
+      const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
+      const learnUrl = `${appUrl}/learn/${record.courseSlug}`;
+      const invoiceUrl = buildPublicInvoiceUrl(record.order.id);
+      await enqueueLifecycleNotification({
+        userId: record.order.userId,
+        eventType: 'WELCOME_ENROLLMENT',
+        idempotencyKey: `WELCOME_ENROLLMENT:${record.order.id}`,
+        subject: `Access Unlocked: ${record.courseTitle}`,
+        textBody: `Your enrollment in ${record.courseTitle} is confirmed! Dive into the chapters, submit the hands-on labs for creator review, and claim your certificate.`,
+        actionUrl: learnUrl,
+        actionLabel: 'Open Course',
+        templateParams: [user.name, record.courseTitle, learnUrl],
+        receipt: {
+          orderId: record.order.id,
+          itemTitle: record.courseTitle,
+          amountIdr: record.order.amountIdr,
+          invoiceUrl,
+          paidAt: now.toISOString()
+        }
+      });
+    }
     currentStatus = 'PAID';
   };
 

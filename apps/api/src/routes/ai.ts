@@ -34,10 +34,11 @@ import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
 import { getApiPlanDefinition } from '../lib/plans';
 import {
   checkAiRateLimit,
-  checkMonthlyAiQuota,
-  checkMonthlyQuizQuota,
   getFreshUserPlanTier,
-  incrementMonthlyAiQuota
+  refundMonthlyAiQuota,
+  refundMonthlyQuizQuota,
+  reserveMonthlyAiQuota,
+  reserveMonthlyQuizQuota
 } from '../lib/rate-limit';
 import { parseJsonBody } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
@@ -215,6 +216,13 @@ aiRoutes.post('/tutor', async (c) => {
     );
   }
 
+  const lastUserMessage = [...body.messages]
+    .reverse()
+    .find((message) => message.role === 'user');
+  if (!lastUserMessage) {
+    throw new AppError('VALIDATION_ERROR', 400, 'At least one user message is required');
+  }
+
   const rateLimit = await checkAiRateLimit(user.id, planTier);
   if (!rateLimit.allowed) {
     throw new AppError(
@@ -225,10 +233,9 @@ aiRoutes.post('/tutor', async (c) => {
     );
   }
 
-  const quota = await checkMonthlyAiQuota({
+  const quota = await reserveMonthlyAiQuota({
     userId: user.id,
-    planTier,
-    unlimitedForPro: false
+    planTier
   });
   if (!quota.allowed) {
     throw new AppError(
@@ -243,133 +250,136 @@ aiRoutes.post('/tutor', async (c) => {
     );
   }
 
-  const lastUserMessage = [...body.messages]
-    .reverse()
-    .find((message) => message.role === 'user');
-  if (!lastUserMessage) {
-    throw new AppError('VALIDATION_ERROR', 400, 'At least one user message is required');
-  }
-
-  const liveOpenRouter = hasRealOpenRouterKey(env.OPENROUTER_API_KEY);
-  const queryEmbedding = await generateSingleEmbedding(lastUserMessage.content, {
-    apiKey: env.OPENROUTER_API_KEY,
-    model: env.OPENROUTER_EMBEDDING_MODEL,
-    appUrl: env.NEXT_PUBLIC_APP_URL
-  });
-
-  const ragTopK = plan.entitlements.ragTopK;
-  const retrievedChunks = await retrieveCourseScopedChunks({
-    db,
-    courseId: course.id,
-    queryEmbedding,
-    topK: ragTopK,
-    minSimilarity: liveOpenRouter
-      ? AI_TUNING.tutorMinSimilarityLive
-      : AI_TUNING.tutorMinSimilarityFallback
-  });
-
-  const activeChatModel =
-    plan.entitlements.priorityModel && env.OPENROUTER_MAX_CHAT_MODEL
-      ? env.OPENROUTER_MAX_CHAT_MODEL
-      : env.OPENROUTER_CHAT_MODEL;
-
-  const responseHeaders = {
-    'X-RateLimit-Limit': String(rateLimit.limit),
-    'X-RateLimit-Remaining': String(rateLimit.remaining),
-    'X-RateLimit-Reset': rateLimit.resetAtIso,
-    'X-Quota-Remaining': String(Math.max(0, quota.remaining - 1)),
-    'X-Quota-Reset': quota.resetsAtIso,
-    'X-Plan-Tier': planTier,
-    'X-Rag-TopK': String(ragTopK)
-  };
-
-  if (!liveOpenRouter) {
-    const replyText = await buildDeterministicTutorReply({
-      userId: user.id,
-      courseId: course.id,
-      courseTitle: course.title,
-      prompt: lastUserMessage.content,
-      studyMode: body.studyMode,
-      chunks: retrievedChunks
+  try {
+    const liveOpenRouter = hasRealOpenRouterKey(env.OPENROUTER_API_KEY);
+    const queryEmbedding = await generateSingleEmbedding(lastUserMessage.content, {
+      apiKey: env.OPENROUTER_API_KEY,
+      model: env.OPENROUTER_EMBEDDING_MODEL,
+      appUrl: env.NEXT_PUBLIC_APP_URL
     });
 
-    const promptTokens =
-      Math.ceil(lastUserMessage.content.length / AI_TUNING.charsPerTokenEstimate) +
-      retrievedChunks.length * AI_TUNING.tutorFallbackChunkTokenEstimate;
-    const completionTokens = Math.max(
-      20,
-      Math.ceil(replyText.length / AI_TUNING.charsPerTokenEstimate)
-    );
-    const modelLabel = `${activeChatModel}:fallback`;
-
-    await db.insert(aiUsageLogs).values({
-      userId: user.id,
-      courseId: course.id,
-      chapterId: body.chapterId ?? retrievedChunks[0]?.chapterId ?? null,
-      actionType: 'TUTOR_CHAT',
-      model: modelLabel,
-      promptTokens,
-      completionTokens,
-      costUsd: estimateTokenCostUsd(activeChatModel, promptTokens, completionTokens)
-    });
-
-    await incrementMonthlyAiQuota(user.id);
-
-    return createVercelDataStreamResponse({
-      text: replyText,
-      promptTokens,
-      completionTokens,
-      headers: responseHeaders
-    });
-  }
-
-  const openrouter = createOpenRouterClient({
-    apiKey: env.OPENROUTER_API_KEY,
-    appUrl: env.NEXT_PUBLIC_APP_URL
-  });
-
-  const result = streamText({
-    model: openrouter(activeChatModel),
-    system: buildCourseTutorSystemPrompt({
-      courseTitle: course.title,
-      chunks: retrievedChunks,
-      studyMode: body.studyMode
-    }),
-    messages: body.messages.map((message) => ({
-      role: message.role,
-      content: message.content
-    })),
-    tools: createCourseTutorTools({
+    const ragTopK = plan.entitlements.ragTopK;
+    const retrievedChunks = await retrieveCourseScopedChunks({
       db,
-      userId: user.id,
-      courseId: course.id
-    }),
-    maxSteps:
-      planTier === 'MAX'
-        ? AI_TUNING.tutorMaxStepsMaxTier
-        : AI_TUNING.tutorMaxStepsStandard,
-    onFinish: async ({ usage }) => {
-      const promptTokens = usage.promptTokens || 0;
-      const completionTokens = usage.completionTokens || 0;
+      courseId: course.id,
+      queryEmbedding,
+      topK: ragTopK,
+      minSimilarity: liveOpenRouter
+        ? AI_TUNING.tutorMinSimilarityLive
+        : AI_TUNING.tutorMinSimilarityFallback
+    });
+
+    const activeChatModel =
+      plan.entitlements.priorityModel && env.OPENROUTER_MAX_CHAT_MODEL
+        ? env.OPENROUTER_MAX_CHAT_MODEL
+        : env.OPENROUTER_CHAT_MODEL;
+
+    const responseHeaders = {
+      'X-RateLimit-Limit': String(rateLimit.limit),
+      'X-RateLimit-Remaining': String(rateLimit.remaining),
+      'X-RateLimit-Reset': rateLimit.resetAtIso,
+      'X-Quota-Remaining': String(quota.remaining),
+      'X-Quota-Reset': quota.resetsAtIso,
+      'X-Plan-Tier': planTier,
+      'X-Rag-TopK': String(ragTopK)
+    };
+
+    if (!liveOpenRouter) {
+      const replyText = await buildDeterministicTutorReply({
+        userId: user.id,
+        courseId: course.id,
+        courseTitle: course.title,
+        prompt: lastUserMessage.content,
+        studyMode: body.studyMode,
+        chunks: retrievedChunks
+      });
+
+      const promptTokens =
+        Math.ceil(lastUserMessage.content.length / AI_TUNING.charsPerTokenEstimate) +
+        retrievedChunks.length * AI_TUNING.tutorFallbackChunkTokenEstimate;
+      const completionTokens = Math.max(
+        20,
+        Math.ceil(replyText.length / AI_TUNING.charsPerTokenEstimate)
+      );
+      const modelLabel = `${activeChatModel}:fallback`;
 
       await db.insert(aiUsageLogs).values({
         userId: user.id,
         courseId: course.id,
         chapterId: body.chapterId ?? retrievedChunks[0]?.chapterId ?? null,
         actionType: 'TUTOR_CHAT',
-        model: activeChatModel,
+        model: modelLabel,
         promptTokens,
         completionTokens,
         costUsd: estimateTokenCostUsd(activeChatModel, promptTokens, completionTokens)
       });
 
-      await incrementMonthlyAiQuota(user.id);
+      return createVercelDataStreamResponse({
+        text: replyText,
+        promptTokens,
+        completionTokens,
+        headers: responseHeaders
+      });
     }
-  });
 
-  return result.toDataStreamResponse({
-    headers: responseHeaders
-  });
+    const openrouter = createOpenRouterClient({
+      apiKey: env.OPENROUTER_API_KEY,
+      appUrl: env.NEXT_PUBLIC_APP_URL
+    });
+
+    let streamSettled = false;
+
+    const result = streamText({
+      model: openrouter(activeChatModel),
+      system: buildCourseTutorSystemPrompt({
+        courseTitle: course.title,
+        chunks: retrievedChunks,
+        studyMode: body.studyMode
+      }),
+      messages: body.messages.map((message) => ({
+        role: message.role,
+        content: message.content
+      })),
+      tools: createCourseTutorTools({
+        db,
+        userId: user.id,
+        courseId: course.id
+      }),
+      maxSteps:
+        planTier === 'MAX'
+          ? AI_TUNING.tutorMaxStepsMaxTier
+          : AI_TUNING.tutorMaxStepsStandard,
+      onError: async () => {
+        if (!streamSettled) {
+          streamSettled = true;
+          await refundMonthlyAiQuota(user.id);
+        }
+      },
+      onFinish: async ({ usage }) => {
+        streamSettled = true;
+        const promptTokens = usage.promptTokens || 0;
+        const completionTokens = usage.completionTokens || 0;
+
+        await db.insert(aiUsageLogs).values({
+          userId: user.id,
+          courseId: course.id,
+          chapterId: body.chapterId ?? retrievedChunks[0]?.chapterId ?? null,
+          actionType: 'TUTOR_CHAT',
+          model: activeChatModel,
+          promptTokens,
+          completionTokens,
+          costUsd: estimateTokenCostUsd(activeChatModel, promptTokens, completionTokens)
+        });
+      }
+    });
+
+    return result.toDataStreamResponse({
+      headers: responseHeaders
+    });
+  } catch (error) {
+    await refundMonthlyAiQuota(user.id);
+    throw error;
+  }
 });
 
 aiRoutes.post('/quiz', async (c) => {
@@ -397,6 +407,21 @@ aiRoutes.post('/quiz', async (c) => {
     );
   }
 
+  const chapterRows = await db
+    .select({
+      id: chapters.id,
+      title: chapters.title,
+      contentMd: chapters.contentMd
+    })
+    .from(chapters)
+    .where(and(eq(chapters.id, body.chapterId), eq(chapters.courseId, course.id)))
+    .limit(1);
+
+  const chapter = chapterRows[0];
+  if (!chapter) {
+    throw new AppError('NOT_FOUND', 404, 'Chapter not found');
+  }
+
   const rateLimit = await checkAiRateLimit(user.id, planTier);
   if (!rateLimit.allowed) {
     throw new AppError(
@@ -407,7 +432,7 @@ aiRoutes.post('/quiz', async (c) => {
     );
   }
 
-  const quizQuota = await checkMonthlyQuizQuota({
+  const quizQuota = await reserveMonthlyQuizQuota({
     userId: user.id,
     planTier
   });
@@ -424,52 +449,44 @@ aiRoutes.post('/quiz', async (c) => {
     );
   }
 
-  const chapterRows = await db
-    .select({
-      id: chapters.id,
-      title: chapters.title,
-      contentMd: chapters.contentMd
-    })
-    .from(chapters)
-    .where(and(eq(chapters.id, body.chapterId), eq(chapters.courseId, course.id)))
-    .limit(1);
+  try {
+    const generated = await generateChapterAutoQuiz({
+      apiKey: env.OPENROUTER_API_KEY,
+      model: env.OPENROUTER_QUIZ_MODEL,
+      appUrl: env.NEXT_PUBLIC_APP_URL,
+      courseTitle: course.title,
+      chapterTitle: chapter.title,
+      chapterContent: chapter.contentMd,
+      difficulty: body.difficulty
+    });
 
-  const chapter = chapterRows[0];
-  if (!chapter) {
-    throw new AppError('NOT_FOUND', 404, 'Chapter not found');
-  }
-
-  const generated = await generateChapterAutoQuiz({
-    apiKey: env.OPENROUTER_API_KEY,
-    model: env.OPENROUTER_QUIZ_MODEL,
-    appUrl: env.NEXT_PUBLIC_APP_URL,
-    courseTitle: course.title,
-    chapterTitle: chapter.title,
-    chapterContent: chapter.contentMd,
-    difficulty: body.difficulty
-  });
-
-  await db.insert(aiUsageLogs).values({
-    userId: user.id,
-    courseId: course.id,
-    chapterId: chapter.id,
-    actionType: 'AUTO_QUIZ',
-    model: generated.model,
-    promptTokens: generated.promptTokens,
-    completionTokens: generated.completionTokens,
-    costUsd: generated.costUsd
-  });
-
-  return c.json({
-    quiz: generated.quiz,
-    difficulty: body.difficulty,
-    usage: {
+    await db.insert(aiUsageLogs).values({
+      userId: user.id,
+      courseId: course.id,
+      chapterId: chapter.id,
+      actionType: 'AUTO_QUIZ',
       model: generated.model,
       promptTokens: generated.promptTokens,
       completionTokens: generated.completionTokens,
       costUsd: generated.costUsd
+    });
+
+    return c.json({
+      quiz: generated.quiz,
+      difficulty: body.difficulty,
+      usage: {
+        model: generated.model,
+        promptTokens: generated.promptTokens,
+        completionTokens: generated.completionTokens,
+        costUsd: generated.costUsd
+      }
+    });
+  } catch (error) {
+    if (quizQuota.limit !== null) {
+      await refundMonthlyQuizQuota(user.id);
     }
-  });
+    throw error;
+  }
 });
 
 aiRoutes.post('/summary', async (c) => {

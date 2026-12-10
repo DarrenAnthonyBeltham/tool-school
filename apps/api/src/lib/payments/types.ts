@@ -27,7 +27,7 @@ export interface CheckoutSessionOutput {
   mode: 'LIVE_SANDBOX' | 'LOCAL_SIMULATION';
 }
 
-export type VerifiedPaymentOutcome = 'PAID' | 'FAILED' | 'EXPIRED' | 'PENDING';
+export type VerifiedPaymentOutcome = 'PAID' | 'FAILED' | 'EXPIRED' | 'PENDING' | 'REFUNDED';
 
 export interface VerifiedWebhookEvent {
   provider: PaymentProviderName;

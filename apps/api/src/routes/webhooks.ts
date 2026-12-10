@@ -14,11 +14,14 @@ import {
   webhookProviderQuerySchema,
   type PaymentProviderName
 } from '@tool-school/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { env } from '../env';
 import { db } from '../lib/db';
+import { enqueueLifecycleNotification } from '../lib/notifications';
 import { getPaymentProvider } from '../lib/payments';
 import { invalidateUserBillingCaches } from '../lib/redis';
+import { buildPublicInvoiceUrl } from '../lib/signed-tokens';
 import { parseQueryParams } from '../lib/validation';
 import type { AppBindings } from '../types';
 
@@ -68,6 +71,13 @@ webhookRoutes.post('/payment', async (c) => {
 
   let affectedUserId: string | null = null;
   let affectedCourseId: string | null = null;
+  let settledOrderInfo: {
+    orderId: string;
+    amountIdr: number;
+    paidAt: Date;
+    courseTitle: string;
+    courseSlug: string;
+  } | null = null;
 
   await db.transaction(async (tx) => {
     const insertedEvent = await tx
@@ -99,20 +109,88 @@ webhookRoutes.post('/payment', async (c) => {
     affectedUserId = order.userId;
     affectedCourseId = order.courseId;
 
+    if (verified.outcome === 'REFUNDED') {
+      const refundedAt = new Date();
+      await tx
+        .update(orders)
+        .set({
+          status: 'REFUNDED',
+          providerRef: verified.providerRef
+        })
+        .where(eq(orders.id, order.id));
+
+      if (order.orderType === 'COURSE_PURCHASE' && order.courseId) {
+        await tx
+          .update(enrollments)
+          .set({ status: 'REVOKED' })
+          .where(
+            and(
+              eq(enrollments.userId, order.userId),
+              eq(enrollments.courseId, order.courseId)
+            )
+          );
+      } else if (isSubscriptionOrderType(order.orderType)) {
+        const otherPaidSubOrders = await tx
+          .select({
+            id: orders.id,
+            paidAt: orders.paidAt,
+            billingCycle: orders.billingCycle
+          })
+          .from(orders)
+          .where(
+            and(
+              eq(orders.userId, order.userId),
+              ne(orders.id, order.id),
+              eq(orders.status, 'PAID'),
+              inArray(orders.orderType, ['AI_PRO_SUBSCRIPTION', 'AI_MAX_SUBSCRIPTION'])
+            )
+          );
+
+        const refundedPaidMs = order.paidAt ? new Date(order.paidAt).getTime() : 0;
+        const hasNewerActiveSubscription = otherPaidSubOrders.some((candidate) => {
+          if (!candidate.paidAt) {
+            return false;
+          }
+          const paidMs = new Date(candidate.paidAt).getTime();
+          const durationMs =
+            (candidate.billingCycle === 'ANNUAL' ? 365 : 30) * 24 * 60 * 60 * 1000;
+          return paidMs >= refundedPaidMs && paidMs + durationMs > refundedAt.getTime();
+        });
+
+        if (!hasNewerActiveSubscription) {
+          await tx
+            .update(users)
+            .set({
+              planTier: 'FREE',
+              planBillingCycle: 'MONTHLY',
+              planExpiresAt: null,
+              updatedAt: refundedAt
+            })
+            .where(eq(users.id, order.userId));
+        }
+      }
+      return;
+    }
+
     if (order.status === 'PAID') {
       return;
     }
 
     if (verified.outcome === 'PAID') {
       const paidAt = new Date();
-      await tx
+      const transitioned = await tx
         .update(orders)
         .set({
           status: 'PAID',
           paidAt,
           providerRef: verified.providerRef
         })
-        .where(eq(orders.id, order.id));
+        .where(and(eq(orders.id, order.id), ne(orders.status, 'PAID')))
+        .returning({ id: orders.id });
+
+      if (!transitioned[0]) {
+        return;
+      }
 
       if (order.orderType === 'COURSE_PURCHASE' && order.courseId) {
         await tx
@@ -132,13 +210,24 @@ webhookRoutes.post('/payment', async (c) => {
           });
 
         const courseRows = await tx
-          .select({ creatorId: courses.creatorId })
+          .select({
+            creatorId: courses.creatorId,
+            title: courses.title,
+            slug: courses.slug
+          })
           .from(courses)
           .where(eq(courses.id, order.courseId))
           .limit(1);
 
         const course = courseRows[0];
         if (course) {
+          settledOrderInfo = {
+            orderId: order.id,
+            amountIdr: order.amountIdr,
+            paidAt,
+            courseTitle: course.title,
+            courseSlug: course.slug
+          };
           await tx
             .insert(creatorPayoutLedger)
             .values({
@@ -153,11 +242,15 @@ webhookRoutes.post('/payment', async (c) => {
       } else if (isSubscriptionOrderType(order.orderType)) {
         const resolvedTier =
           resolvePlanTierFromOrder(order.orderType, order.targetPlanTier) ?? 'PRO';
+        const resolvedCycle = order.billingCycle ?? 'MONTHLY';
+        const durationDays = resolvedCycle === 'ANNUAL' ? 365 : 30;
+        const planExpiresAt = new Date(paidAt.getTime() + durationDays * 24 * 60 * 60 * 1000);
         await tx
           .update(users)
           .set({
             planTier: resolvedTier,
-            planBillingCycle: order.billingCycle ?? 'MONTHLY',
+            planBillingCycle: resolvedCycle,
+            planExpiresAt,
             updatedAt: paidAt
           })
           .where(eq(users.id, order.userId));
@@ -175,6 +268,35 @@ webhookRoutes.post('/payment', async (c) => {
 
   if (affectedUserId) {
     await invalidateUserBillingCaches(affectedUserId, affectedCourseId);
+    if (settledOrderInfo) {
+      const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
+      const orderMeta = settledOrderInfo as {
+        orderId: string;
+        amountIdr: number;
+        paidAt: Date;
+        courseTitle: string;
+        courseSlug: string;
+      };
+      const learnUrl = `${appUrl}/learn/${orderMeta.courseSlug}`;
+      const invoiceUrl = buildPublicInvoiceUrl(orderMeta.orderId);
+      await enqueueLifecycleNotification({
+        userId: affectedUserId,
+        eventType: 'WELCOME_ENROLLMENT',
+        idempotencyKey: `WELCOME_ENROLLMENT:${orderMeta.orderId}`,
+        subject: `Access Unlocked: ${orderMeta.courseTitle}`,
+        textBody: `Your enrollment in ${orderMeta.courseTitle} is confirmed! Read the chapters, submit the hands-on labs for creator review, and earn your verifiable certificate.`,
+        actionUrl: learnUrl,
+        actionLabel: 'Start Learning',
+        templateParams: ['Learner', orderMeta.courseTitle, learnUrl],
+        receipt: {
+          orderId: orderMeta.orderId,
+          itemTitle: orderMeta.courseTitle,
+          amountIdr: orderMeta.amountIdr,
+          invoiceUrl,
+          paidAt: orderMeta.paidAt.toISOString()
+        }
+      });
+    }
   }
 
   c.get('logger').info(

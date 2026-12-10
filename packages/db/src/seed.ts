@@ -9,6 +9,8 @@ import {
   accounts,
   chapterProgress,
   chapters,
+  courseLabs,
+  courseReviews,
   courses,
   enrollments,
   users
@@ -134,7 +136,70 @@ async function seedDatabase(): Promise<void> {
       password: 'Password123!'
     });
 
+    const alumniId = await upsertSeedUser(db, {
+      email: 'alumni@toolschool.dev',
+      name: 'Sinta Larasati',
+      role: 'STUDENT',
+      planTier: 'PRO',
+      password: 'Password123!'
+    });
+
     const seedCourses = [
+      {
+        slug: 'production-api-starter-kit-free-bootcamp',
+        title: 'Build & Ship a Production REST API in 60 Minutes (Free Lab)',
+        summary:
+          'Free hands-on starter course: build a typed REST API with Zod validation, structured error envelopes, idempotent mutations, health probes, and automated smoke tests—plus earn a verifiable Tool School certificate.',
+        category: COURSE_CATEGORIES[2],
+        level: 'BEGINNER' as const,
+        priceIdr: 0,
+        status: 'PUBLISHED' as const,
+        chapters: [
+          {
+            position: 1,
+            slug: 'typed-request-validation-and-error-envelopes',
+            title: 'Typed Request Validation & Structured Error Envelopes',
+            isFreePreview: true,
+            contentMd:
+              '# Typed Request Validation & Structured Error Envelopes\n\nProduction APIs fail loudly at the boundary and never leak raw stack traces to clients. Validate every request body and query string with Zod schemas before touching your database, and map failures to a consistent `{ error: { code, message, requestId } }` JSON contract.\n\n## Core Boundary Rules\n\n- Parse untrusted JSON with `safeParse` and return HTTP `400` with `fieldErrors`.\n- Attach a unique `X-Request-Id` header on every request so support tickets correlate directly with structured logs.\n- Distinguish client errors (`4xx`) from server faults (`5xx`) in alerting pipelines.'
+          },
+          {
+            position: 2,
+            slug: 'idempotent-write-endpoints-and-health-probes',
+            title: 'Idempotent Write Endpoints & Dependency Health Probes',
+            isFreePreview: true,
+            contentMd:
+              '# Idempotent Write Endpoints & Dependency Health Probes\n\nMobile networks and reverse proxies retry POST requests whenever timeouts occur. Protect mutating endpoints with unique idempotency keys or database unique constraints so duplicate deliveries produce the exact same state without double-charging or duplicate rows.\n\n## Readiness vs. Liveness\n\n- `/health` verifies the HTTP process is alive in under 5ms.\n- `/ready` checks database connectivity and critical downstream queues before a load balancer routes live traffic.'
+          },
+          {
+            position: 3,
+            slug: 'automated-smoke-tests-and-release-checklist',
+            title: 'Automated Smoke Tests & Production Release Checklist',
+            isFreePreview: true,
+            contentMd:
+              '# Automated Smoke Tests & Production Release Checklist\n\nBefore every deploy, run contract tests against your Hono or Express app instance covering health checks, 404 envelopes, auth rejection (`401`), and malformed payload rejection (`400`). Pair that with zero-downtime SQL migrations using `IF NOT EXISTS` guards and additive column changes.'
+          }
+        ],
+        labs: [
+          {
+            position: 1,
+            slug: 'build-production-health-and-idempotent-api',
+            title: 'Ship a Typed Health & Idempotent Order API',
+            summary:
+              'Implement a runnable REST service with Zod validation, X-Request-Id tracing, an idempotent POST endpoint, and 4 automated integration tests.',
+            estimatedMinutes: 45,
+            starterRepoUrl: 'https://github.com/honojs/starter',
+            deliverableChecklist: [
+              'Return consistent { error: { code, message, requestId } } JSON for 400 and 404 responses',
+              'Attach X-Request-Id to every response header and structured log entry',
+              'Implement an idempotent POST write endpoint backed by a unique key check',
+              'Include automated Vitest contract tests covering 200, 400, 401, and 404 paths'
+            ],
+            instructionsMd:
+              '## Lab Objective\n\nBuild and publish a compact, production-grade REST API repository demonstrating strict boundary validation, deterministic error envelopes, and idempotent writes.\n\n## Step-by-Step Requirements\n\n1. Create a Hono or Express TypeScript service with `/health`, `/ready`, and `POST /api/items`.\n2. Validate `POST /api/items` using Zod and reject invalid payloads with HTTP `400` and `fieldErrors`.\n3. Require an `Idempotency-Key` header on `POST /api/items` so replaying the same key returns the original resource instead of creating duplicates.\n4. Add automated tests verifying all status codes and push your repository to GitHub.'
+          }
+        ]
+      },
       {
         slug: 'production-rag-systems-with-pgvector',
         title: 'Production RAG Systems with PostgreSQL & pgvector',
@@ -169,6 +234,25 @@ async function seedDatabase(): Promise<void> {
             contentMd:
               '# PostgreSQL HNSW Indexing & EXPLAIN ANALYZE\n\nAn HNSW graph index trades modest RAM overhead for sub-10ms cosine similarity queries across hundreds of thousands of vectors. Always inspect query plans with `EXPLAIN (ANALYZE, BUFFERS)` and verify `Index Scan using chapter_chunks_embedding_hnsw_idx` rather than sequential scans.'
           }
+        ],
+        labs: [
+          {
+            position: 1,
+            slug: 'tenant-isolated-pgvector-retrieval-bench',
+            title: 'Build a Tenant-Isolated pgvector Retrieval Pipeline',
+            summary:
+              'Implement heading-aware Markdown chunking, store 1536-dim vectors with an HNSW index, and capture EXPLAIN ANALYZE latency benchmarks.',
+            estimatedMinutes: 75,
+            starterRepoUrl: 'https://github.com/pgvector/pgvector',
+            deliverableChecklist: [
+              'Split Markdown documents along heading boundaries with configurable overlap',
+              'Create a PostgreSQL HNSW vector_cosine_ops index filtered by tenant/course ID',
+              'Return inline source citations with similarity scores above threshold',
+              'Include an EXPLAIN (ANALYZE, BUFFERS) benchmark note in your README'
+            ],
+            instructionsMd:
+              '## Lab Objective\n\nStand up a multi-tenant pgvector retrieval module that guarantees zero cross-tenant leakage and sub-25ms retrieval latency.\n\n## Implementation Steps\n\n1. Create a `chunks` table with `tenant_id`, `metadata_json`, and `embedding vector(1536)`.\n2. Build a heading-aware chunker that preserves Markdown code blocks.\n3. Verify that queries scoped to `tenant_id = $1` never return documents from another tenant.\n4. Run `EXPLAIN (ANALYZE, BUFFERS)` on 10k rows and document your index scan latency in the repository README.'
+          }
         ]
       },
       {
@@ -196,6 +280,25 @@ async function seedDatabase(): Promise<void> {
             isFreePreview: false,
             contentMd:
               '# Idempotent Payment Webhooks & ACID Ledgers\n\nPayment providers retry webhooks aggressively. Always verify the HMAC signature before parsing business state, deduplicate via a unique `webhook_events.event_id` constraint, and commit order settlement, enrollment activation, and ledger inserts in one database transaction.'
+          }
+        ],
+        labs: [
+          {
+            position: 1,
+            slug: 'hmac-webhook-and-acid-ledger-lab',
+            title: 'Implement an HMAC-Verified Webhook & ACID Ledger',
+            summary:
+              'Wire a shared Zod schema package to a Hono webhook handler that verifies SHA-256/SHA-512 signatures and deduplicates retries in one transaction.',
+            estimatedMinutes: 60,
+            starterRepoUrl: 'https://github.com/vercel/turbo',
+            deliverableChecklist: [
+              'Share Zod request/response contracts across web and api workspace packages',
+              'Verify raw-body HMAC signatures with timing-safe comparison before JSON parsing',
+              'Deduplicate retried webhook deliveries using a unique event_id constraint',
+              'Write unit tests verifying both valid settlement and tampered signature rejection (401)'
+            ],
+            instructionsMd:
+              '## Lab Objective\n\nBuild an idempotent payment webhook receiver inside a pnpm TypeScript monorepo.\n\n## Steps\n\n1. Define shared order and webhook Zod schemas in `packages/shared`.\n2. Implement timing-safe HMAC verification in `apps/api`.\n3. Wrap event deduplication, order settlement, and payout ledger entry in a single Drizzle transaction.\n4. Add Vitest coverage proving duplicate replays are ignored safely.'
           }
         ]
       },
@@ -225,12 +328,32 @@ async function seedDatabase(): Promise<void> {
             contentMd:
               '# Async Job Queues & Exponential Backoff\n\nDecouple slow external API calls such as PDF extraction and embedding generation from HTTP request threads. Return HTTP `202 Accepted`, enqueue jobs in BullMQ with jittered exponential backoff, and expose live job state transitions in PostgreSQL.'
           }
+        ],
+        labs: [
+          {
+            position: 1,
+            slug: 'atomic-redis-sliding-window-limiter-lab',
+            title: 'Build an Atomic Redis Sliding-Window Rate Limiter',
+            summary:
+              'Write an atomic Lua sliding-window limiter with X-RateLimit headers, burst load tests, and a written architecture trade-off memo.',
+            estimatedMinutes: 50,
+            starterRepoUrl: null,
+            deliverableChecklist: [
+              'Implement an atomic Redis Lua sorted-set sliding-window limiter',
+              'Return X-RateLimit-Limit, X-RateLimit-Remaining, and X-RateLimit-Reset headers',
+              'Prove boundary burst protection with an automated concurrent test',
+              'Include a 1-page architecture trade-off note comparing token bucket vs sliding window'
+            ],
+            instructionsMd:
+              '## Lab Objective\n\nImplement and benchmark a production-ready sliding-window rate limiter suitable for Staff System Design reviews.\n\n## Deliverables\n\n1. Atomic Lua script executing `ZREMRANGEBYSCORE`, `ZCARD`, `ZADD`, and `PEXPIRE`.\n2. HTTP middleware emitting standard rate-limit headers.\n3. Automated test verifying recovery after window expiration.'
+          }
         ]
       }
     ];
 
-    let firstCourseId: string | undefined;
-    let firstChapterId: string | undefined;
+    const courseIdBySlug = new Map<string, string>();
+    let firstPaidCourseId: string | undefined;
+    let firstPaidChapterId: string | undefined;
 
     for (const courseSeed of seedCourses) {
       const upsertedCourse = await db
@@ -263,9 +386,10 @@ async function seedDatabase(): Promise<void> {
       if (!courseId) {
         throw new Error(`Failed to upsert course ${courseSeed.slug}`);
       }
+      courseIdBySlug.set(courseSeed.slug, courseId);
 
-      if (!firstCourseId) {
-        firstCourseId = courseId;
+      if (!firstPaidCourseId && courseSeed.priceIdr > 0) {
+        firstPaidCourseId = courseId;
       }
 
       for (const chapterSeed of courseSeed.chapters) {
@@ -319,37 +443,137 @@ async function seedDatabase(): Promise<void> {
             .where(eq(chapters.id, currentChapter.id));
         }
 
-        if (!firstChapterId && courseId === firstCourseId && chapterId) {
-          firstChapterId = chapterId;
+        if (!firstPaidChapterId && courseId === firstPaidCourseId && chapterId) {
+          firstPaidChapterId = chapterId;
         }
+      }
+
+      for (const labSeed of courseSeed.labs) {
+        await db
+          .insert(courseLabs)
+          .values({
+            courseId,
+            chapterId: null,
+            position: labSeed.position,
+            slug: labSeed.slug,
+            title: labSeed.title,
+            summary: labSeed.summary,
+            instructionsMd: labSeed.instructionsMd,
+            starterRepoUrl: labSeed.starterRepoUrl,
+            deliverableChecklist: labSeed.deliverableChecklist,
+            estimatedMinutes: labSeed.estimatedMinutes
+          })
+          .onConflictDoUpdate({
+            target: [courseLabs.courseId, courseLabs.slug],
+            set: {
+              position: labSeed.position,
+              title: labSeed.title,
+              summary: labSeed.summary,
+              instructionsMd: labSeed.instructionsMd,
+              starterRepoUrl: labSeed.starterRepoUrl,
+              deliverableChecklist: labSeed.deliverableChecklist,
+              estimatedMinutes: labSeed.estimatedMinutes,
+              updatedAt: new Date()
+            }
+          });
       }
     }
 
-    if (firstCourseId) {
+    const freeCourseId = courseIdBySlug.get('production-api-starter-kit-free-bootcamp');
+    const ragCourseId = courseIdBySlug.get('production-rag-systems-with-pgvector');
+    const monorepoCourseId = courseIdBySlug.get('typescript-monorepo-playbook-turborepo-hono');
+
+    const enrollmentPairs: Array<{ userId: string; courseId: string }> = [];
+    if (ragCourseId) {
+      enrollmentPairs.push({ userId: studentId, courseId: ragCourseId });
+      enrollmentPairs.push({ userId: alumniId, courseId: ragCourseId });
+    }
+    if (freeCourseId) {
+      enrollmentPairs.push({ userId: alumniId, courseId: freeCourseId });
+    }
+    if (monorepoCourseId) {
+      enrollmentPairs.push({ userId: alumniId, courseId: monorepoCourseId });
+    }
+
+    for (const pair of enrollmentPairs) {
       await db
         .insert(enrollments)
         .values({
-          userId: studentId,
-          courseId: firstCourseId,
+          userId: pair.userId,
+          courseId: pair.courseId,
           status: 'ACTIVE'
         })
         .onConflictDoNothing();
     }
 
-    if (firstChapterId) {
+    if (firstPaidChapterId) {
       await db
         .insert(chapterProgress)
         .values({
           userId: studentId,
-          chapterId: firstChapterId,
+          chapterId: firstPaidChapterId,
           isCompleted: true,
           quizScore: 100
         })
         .onConflictDoNothing();
     }
 
+    const seededReviews: Array<{
+      userId: string;
+      courseId: string | undefined;
+      rating: number;
+      headline: string;
+      body: string;
+    }> = [
+      {
+        userId: alumniId,
+        courseId: ragCourseId,
+        rating: 5,
+        headline: 'Saved us weeks of trial and error on pgvector HNSW tuning',
+        body: 'The hands-on tenant isolation lab and EXPLAIN ANALYZE checklist translated directly into our production Postgres cluster. Way more practical than generic RAG tutorials.'
+      },
+      {
+        userId: studentId,
+        courseId: ragCourseId,
+        rating: 5,
+        headline: 'Clear mental models and concrete trade-offs',
+        body: 'Loved how every chapter ties architecture choices to real database invariants instead of hand-waving. The inline chapter citations made reviewing super fast.'
+      },
+      {
+        userId: alumniId,
+        courseId: freeCourseId,
+        rating: 5,
+        headline: 'Best 60-minute free backend lab I have taken',
+        body: 'Shipped the idempotent API lab in one evening and immediately adopted the error envelope pattern at work. Great preview of the Tool School teaching style.'
+      },
+      {
+        userId: alumniId,
+        courseId: monorepoCourseId,
+        rating: 5,
+        headline: 'Finally a clean blueprint for Next.js + Hono + pnpm workspaces',
+        body: 'The HMAC webhook + ACID payout ledger lab alone was worth the price. Clear workspace boundaries and zero boilerplate fluff.'
+      }
+    ];
+
+    for (const review of seededReviews) {
+      if (!review.courseId) {
+        continue;
+      }
+      await db
+        .insert(courseReviews)
+        .values({
+          userId: review.userId,
+          courseId: review.courseId,
+          rating: review.rating,
+          headline: review.headline,
+          body: review.body,
+          verifiedEnrollment: true
+        })
+        .onConflictDoNothing();
+    }
+
     process.stdout.write(
-      'Seed completed successfully. Run `pnpm db:index` to index draft chapters for AI Tutor retrieval.\n'
+      'Seed completed successfully. Run `pnpm db:index` (or `pnpm db:seed:index`) to index draft chapters for AI Tutor retrieval.\n'
     );
   } finally {
     await pool.end();

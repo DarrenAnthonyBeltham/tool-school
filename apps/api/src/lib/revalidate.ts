@@ -2,7 +2,7 @@ import { env } from '../env';
 import { rootLogger } from './logger';
 
 export async function triggerWebRevalidation(tags: string[]): Promise<void> {
-  if (tags.length === 0) {
+  if (tags.length === 0 || env.NODE_ENV === 'test') {
     return;
   }
 
@@ -15,7 +15,8 @@ export async function triggerWebRevalidation(tags: string[]): Promise<void> {
         'Content-Type': 'application/json',
         'X-Revalidate-Secret': env.REVALIDATE_SECRET
       },
-      body: JSON.stringify({ tags })
+      body: JSON.stringify({ tags }),
+      signal: AbortSignal.timeout(2500)
     });
 
     if (!response.ok) {

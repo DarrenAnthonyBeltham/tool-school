@@ -14,8 +14,11 @@ import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../env';
 import { db } from '../lib/db';
+import { enqueueLifecycleNotification } from '../lib/notifications';
 import { getPaymentProvider } from '../lib/payments';
 import { getApiPlanPriceIdr } from '../lib/plans';
+import { invalidateUserBillingCaches } from '../lib/redis';
+import { buildPublicInvoiceUrl } from '../lib/signed-tokens';
 import { parseJsonBody } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
 import type { AppBindings } from '../types';
@@ -132,6 +135,28 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
         }
 
         return createdOrder;
+      });
+
+      await invalidateUserBillingCaches(user.id, course.id);
+
+      const learnUrl = `${appUrl}/learn/${course.slug}`;
+      const invoiceUrl = buildPublicInvoiceUrl(freeOrder.id);
+      await enqueueLifecycleNotification({
+        userId: user.id,
+        eventType: 'WELCOME_ENROLLMENT',
+        idempotencyKey: `WELCOME_ENROLLMENT:${freeOrder.id}`,
+        subject: `Enrolled: ${course.title}`,
+        textBody: `Welcome to ${course.title}, ${user.name}! Your lifetime access, hands-on labs, and course-scoped AI Tutor are ready.`,
+        actionUrl: learnUrl,
+        actionLabel: 'Start Learning',
+        templateParams: [user.name, course.title, learnUrl],
+        receipt: {
+          orderId: freeOrder.id,
+          itemTitle: course.title,
+          amountIdr: 0,
+          invoiceUrl,
+          paidAt: now.toISOString()
+        }
       });
 
       return c.json(

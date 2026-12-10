@@ -10,6 +10,9 @@ export const users = pgTable('users', {
   role: userRoleEnum('role').notNull().default('STUDENT'),
   planTier: planTierEnum('plan_tier').notNull().default('FREE'),
   planBillingCycle: billingCycleEnum('plan_billing_cycle').notNull().default('MONTHLY'),
+  planExpiresAt: timestamp('plan_expires_at', { withTimezone: true }),
+  referralCode: text('referral_code').unique(),
+  referredByUserId: uuid('referred_by_user_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });

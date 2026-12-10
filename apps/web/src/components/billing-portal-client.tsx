@@ -47,6 +47,8 @@ function getOrderStatusVariant(
     case 'FAILED':
     case 'EXPIRED':
       return 'danger';
+    case 'REFUNDED':
+      return 'neutral';
   }
 }
 
@@ -132,6 +134,7 @@ export function BillingPortalClient({
         onOpenChange={setManagePlanOpen}
         currentTier={activeTier}
         currentBillingCycle={activeCycle}
+        planExpiresAt={overview.subscription.planExpiresAt ?? null}
         plans={availablePlans}
         onUpdated={() => router.refresh()}
       />
@@ -222,6 +225,17 @@ export function BillingPortalClient({
                   </span>
                 )}
               </p>
+              {activeTier !== 'FREE' && overview.subscription.planExpiresAt && (
+                <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  Expires{' '}
+                  {new Intl.DateTimeFormat('en-US', {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric'
+                  }).format(new Date(overview.subscription.planExpiresAt))}{' '}
+                  · manual renewal (no auto-charge)
+                </p>
+              )}
             </div>
             <Button
               type="button"

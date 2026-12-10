@@ -47,7 +47,8 @@ export async function createChapterPdfUploadUrl(params: {
   });
 
   const uploadUrl = await getSignedUrl(s3Client, command, {
-    expiresIn: expiresInSeconds
+    expiresIn: expiresInSeconds,
+    signableHeaders: new Set(['content-length', 'content-type'])
   });
 
   return {
@@ -68,7 +69,12 @@ export async function createChapterPdfDownloadUrl(pdfKey: string): Promise<strin
   });
 }
 
-export async function downloadObjectBuffer(objectKey: string): Promise<Buffer> {
+const MAX_OBJECT_DOWNLOAD_BYTES = 25 * 1024 * 1024;
+
+export async function downloadObjectBuffer(
+  objectKey: string,
+  maxBytes: number = MAX_OBJECT_DOWNLOAD_BYTES
+): Promise<Buffer> {
   const command = new GetObjectCommand({
     Bucket: env.S3_BUCKET,
     Key: objectKey
@@ -78,7 +84,13 @@ export async function downloadObjectBuffer(objectKey: string): Promise<Buffer> {
   if (!response.Body) {
     throw new Error(`Object ${objectKey} returned an empty stream`);
   }
+  if (typeof response.ContentLength === 'number' && response.ContentLength > maxBytes) {
+    throw new Error(`Object ${objectKey} exceeds maximum allowed size of ${maxBytes} bytes`);
+  }
 
   const bytes = await response.Body.transformToByteArray();
+  if (bytes.byteLength > maxBytes) {
+    throw new Error(`Object ${objectKey} exceeds maximum allowed size of ${maxBytes} bytes`);
+  }
   return Buffer.from(bytes);
 }

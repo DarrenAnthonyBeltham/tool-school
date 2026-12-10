@@ -18,6 +18,7 @@ import {
   ArrowLeft,
   ArrowUp,
   FileText,
+  FlaskConical,
   Plus,
   RefreshCw,
   Save,
@@ -31,6 +32,7 @@ import { apiClientFetch, ClientApiError } from '@/lib/api-client';
 import type { StudioChapterRecord, StudioCourseRecord } from '@/lib/api-types';
 import { getIndexStatusVariant } from '@/lib/format';
 import { MarkdownRenderer } from './markdown-renderer';
+import { StudioLabsManager } from './studio-labs-manager';
 
 export function ChapterStudioEditor({
   initialCourse,
@@ -42,6 +44,7 @@ export function ChapterStudioEditor({
   const router = useRouter();
   const [course, setCourse] = useState(initialCourse);
   const [chapters, setChapters] = useState(initialChapters);
+  const [workspaceSection, setWorkspaceSection] = useState<'chapters' | 'labs'>('chapters');
   const [selectedId, setSelectedId] = useState<string | null>(initialChapters[0]?.id ?? null);
 
   const selectedChapter = chapters.find((item) => item.id === selectedId) ?? null;
@@ -346,6 +349,39 @@ export function ChapterStudioEditor({
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-zinc-800 dark:bg-zinc-900">
+          <button
+            type="button"
+            onClick={() => setWorkspaceSection('chapters')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              workspaceSection === 'chapters'
+                ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+            }`}
+          >
+            <FileText className="h-3.5 w-3.5" />
+            Chapters ({chapters.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setWorkspaceSection('labs')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              workspaceSection === 'labs'
+                ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+            }`}
+          >
+            <FlaskConical className="h-3.5 w-3.5" />
+            Hands-On Labs &amp; Review Queue
+          </button>
+        </div>
+      </div>
+
+      {workspaceSection === 'labs' ? (
+        <StudioLabsManager courseId={course.id} chapters={chapters} />
+      ) : (
+      <>
       {statusMessage && (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
           {statusMessage}
@@ -578,6 +614,8 @@ export function ChapterStudioEditor({
           )}
         </section>
       </div>
+      </>
+      )}
     </div>
   );
 }

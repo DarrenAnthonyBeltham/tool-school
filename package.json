@@ -11,6 +11,7 @@
     "worker": "pnpm --filter @tool-school/api worker",
     "ai:evals": "pnpm --filter @tool-school/ai evals",
     "db:generate": "pnpm --filter @tool-school/db db:generate",
+    "db:check": "pnpm --filter @tool-school/db db:check",
     "db:migrate": "pnpm --filter @tool-school/db db:migrate",
     "db:seed": "pnpm --filter @tool-school/db db:seed",
     "db:index": "pnpm --filter @tool-school/api db:index",

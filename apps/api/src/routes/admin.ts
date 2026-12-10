@@ -1,0 +1,239 @@
+import {
+  analyticsEvents,
+  courseLabs,
+  courseReviews,
+  courses,
+  labSubmissions,
+  users
+} from '@tool-school/db';
+import {
+  AppError,
+  moderateCourseReviewSchema,
+  reviewLabSubmissionSchema
+} from '@tool-school/shared';
+import { and, desc, eq, gte, isNotNull, lt, or, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { env } from '../env';
+import { db } from '../lib/db';
+import { enqueueLifecycleNotification } from '../lib/notifications';
+import { parseJsonBody, parseUuidParam } from '../lib/validation';
+import { requireRole } from '../middleware/auth';
+import type { AppBindings } from '../types';
+
+export const adminRoutes = new Hono<AppBindings>();
+
+const LAB_REVIEW_SLA_HOURS = 48;
+
+adminRoutes.use('*', requireRole(['ADMIN']));
+
+adminRoutes.get('/moderation/labs', async (c) => {
+  const limitRaw = Number.parseInt(c.req.query('limit') ?? '25', 10);
+  const offsetRaw = Number.parseInt(c.req.query('offset') ?? '0', 10);
+  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 100) : 25;
+  const offset = Number.isFinite(offsetRaw) ? Math.max(offsetRaw, 0) : 0;
+  const includeAllPending = c.req.query('allPending') === 'true';
+
+  const slaCutoff = new Date(Date.now() - LAB_REVIEW_SLA_HOURS * 60 * 60 * 1000);
+  const whereClause = includeAllPending
+    ? or(eq(labSubmissions.status, 'SUBMITTED'), isNotNull(labSubmissions.appealedAt))
+    : or(
+        isNotNull(labSubmissions.appealedAt),
+        and(eq(labSubmissions.status, 'SUBMITTED'), lt(labSubmissions.submittedAt, slaCutoff))
+      );
+
+  const [rows, countRows] = await Promise.all([
+    db
+      .select({
+        id: labSubmissions.id,
+        labId: labSubmissions.labId,
+        labTitle: courseLabs.title,
+        courseId: courses.id,
+        courseSlug: courses.slug,
+        courseTitle: courses.title,
+        studentName: users.name,
+        studentEmail: users.email,
+        repoUrl: labSubmissions.repoUrl,
+        liveUrl: labSubmissions.liveUrl,
+        notes: labSubmissions.notes,
+        status: labSubmissions.status,
+        reviewerFeedback: labSubmissions.reviewerFeedback,
+        appealReason: labSubmissions.appealReason,
+        appealedAt: labSubmissions.appealedAt,
+        appealCount: labSubmissions.appealCount,
+        submittedAt: labSubmissions.submittedAt,
+        reviewedAt: labSubmissions.reviewedAt
+      })
+      .from(labSubmissions)
+      .innerJoin(courseLabs, eq(labSubmissions.labId, courseLabs.id))
+      .innerJoin(courses, eq(courseLabs.courseId, courses.id))
+      .innerJoin(users, eq(labSubmissions.userId, users.id))
+      .where(whereClause)
+      .orderBy(desc(labSubmissions.appealedAt), labSubmissions.submittedAt)
+      .limit(limit)
+      .offset(offset),
+    db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(labSubmissions)
+      .where(whereClause)
+  ]);
+
+  const nowMs = Date.now();
+  const total = countRows[0]?.total ?? 0;
+
+  return c.json({
+    slaHours: LAB_REVIEW_SLA_HOURS,
+    items: rows.map((row) => {
+      const hoursElapsed = Math.round(
+        (nowMs - new Date(row.submittedAt).getTime()) / (60 * 60 * 1000)
+      );
+      return {
+        ...row,
+        hoursElapsed,
+        isOverdue: row.status === 'SUBMITTED' && hoursElapsed >= LAB_REVIEW_SLA_HOURS
+      };
+    }),
+    pagination: {
+      limit,
+      offset,
+      total,
+      hasMore: offset + rows.length < total
+    }
+  });
+});
+
+adminRoutes.patch('/moderation/labs/:submissionId', async (c) => {
+  const submissionId = parseUuidParam(c.req.param('submissionId'), 'submissionId');
+  const body = await parseJsonBody(c, reviewLabSubmissionSchema);
+
+  const rows = await db
+    .select({
+      submission: labSubmissions,
+      labTitle: courseLabs.title,
+      courseTitle: courses.title,
+      courseSlug: courses.slug,
+      studentName: users.name
+    })
+    .from(labSubmissions)
+    .innerJoin(courseLabs, eq(labSubmissions.labId, courseLabs.id))
+    .innerJoin(courses, eq(courseLabs.courseId, courses.id))
+    .innerJoin(users, eq(labSubmissions.userId, users.id))
+    .where(eq(labSubmissions.id, submissionId))
+    .limit(1);
+
+  const record = rows[0];
+  if (!record) {
+    throw new AppError('NOT_FOUND', 404, 'Lab submission not found');
+  }
+
+  const reviewedAt = new Date();
+  const feedback =
+    body.reviewerFeedback?.trim() ||
+    (body.status === 'PASSED'
+      ? 'Approved via Tool School Admin Moderation override.'
+      : 'Reviewed by Tool School Admin Moderation; please address feedback and resubmit.');
+
+  const updated = await db
+    .update(labSubmissions)
+    .set({
+      status: body.status,
+      reviewerFeedback: feedback,
+      appealReason: null,
+      appealedAt: null,
+      reviewedAt
+    })
+    .where(eq(labSubmissions.id, submissionId))
+    .returning();
+
+  const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
+  const learnUrl = `${appUrl}/learn/${record.courseSlug}`;
+  await enqueueLifecycleNotification({
+    userId: record.submission.userId,
+    eventType: body.status === 'PASSED' ? 'LAB_COMPLETED' : 'PROGRESS_NUDGE',
+    idempotencyKey: `ADMIN_LAB_REVIEW:${record.submission.id}:${reviewedAt.getTime()}`,
+    subject:
+      body.status === 'PASSED'
+        ? `Lab Verified (Admin Review): ${record.labTitle}`
+        : `Lab Revision Requested (Admin Review): ${record.labTitle}`,
+    textBody: `Hi ${record.studentName}, Tool School Moderation reviewed your lab submission for "${record.labTitle}" in ${record.courseTitle}.\n\nDecision: ${body.status}\nFeedback: ${feedback}`,
+    actionUrl: learnUrl,
+    actionLabel: 'Open Course Lab',
+    templateParams: [record.studentName, record.labTitle, learnUrl]
+  });
+
+  return c.json({ submission: updated[0] });
+});
+
+adminRoutes.get('/moderation/reviews', async (c) => {
+  const rows = await db
+    .select({
+      id: courseReviews.id,
+      courseSlug: courses.slug,
+      courseTitle: courses.title,
+      authorName: users.name,
+      rating: courseReviews.rating,
+      headline: courseReviews.headline,
+      body: courseReviews.body,
+      reportCount: courseReviews.reportCount,
+      isHidden: courseReviews.isHidden,
+      updatedAt: courseReviews.updatedAt
+    })
+    .from(courseReviews)
+    .innerJoin(courses, eq(courseReviews.courseId, courses.id))
+    .innerJoin(users, eq(courseReviews.userId, users.id))
+    .where(or(sql`${courseReviews.reportCount} > 0`, eq(courseReviews.isHidden, true)))
+    .orderBy(desc(courseReviews.reportCount), desc(courseReviews.updatedAt))
+    .limit(50);
+
+  return c.json({ items: rows });
+});
+
+adminRoutes.patch('/moderation/reviews/:reviewId', async (c) => {
+  const reviewId = parseUuidParam(c.req.param('reviewId'), 'reviewId');
+  const body = await parseJsonBody(c, moderateCourseReviewSchema);
+
+  const updated = await db
+    .update(courseReviews)
+    .set({ isHidden: body.isHidden, updatedAt: new Date() })
+    .where(eq(courseReviews.id, reviewId))
+    .returning({
+      id: courseReviews.id,
+      isHidden: courseReviews.isHidden,
+      reportCount: courseReviews.reportCount
+    });
+
+  if (!updated[0]) {
+    throw new AppError('NOT_FOUND', 404, 'Review not found');
+  }
+
+  return c.json({ review: updated[0] });
+});
+
+adminRoutes.get('/analytics/funnel', async (c) => {
+  const daysRaw = Number.parseInt(c.req.query('days') ?? '30', 10);
+  const days = Number.isFinite(daysRaw) ? Math.min(Math.max(daysRaw, 1), 365) : 30;
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+  const rows = await db
+    .select({
+      eventName: analyticsEvents.eventName,
+      count: sql<number>`count(*)::int`,
+      uniqueUsers: sql<number>`count(distinct coalesce(${analyticsEvents.userId}::text, ${analyticsEvents.sessionKey}))::int`
+    })
+    .from(analyticsEvents)
+    .where(gte(analyticsEvents.createdAt, since))
+    .groupBy(analyticsEvents.eventName);
+
+  const counts: Record<string, { count: number; uniqueUsers: number }> = {};
+  for (const row of rows) {
+    counts[row.eventName] = {
+      count: row.count,
+      uniqueUsers: row.uniqueUsers
+    };
+  }
+
+  return c.json({
+    windowDays: days,
+    since: since.toISOString(),
+    events: counts
+  });
+});

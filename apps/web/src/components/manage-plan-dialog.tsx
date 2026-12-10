@@ -30,6 +30,7 @@ interface ManagePlanDialogProps {
   onOpenChange: (open: boolean) => void;
   currentTier: PlanTier;
   currentBillingCycle: BillingCycle;
+  planExpiresAt?: string | null;
   plans: PlanDefinition[];
   onUpdated: () => void | Promise<void>;
 }
@@ -49,6 +50,7 @@ export function ManagePlanDialog({
   onOpenChange,
   currentTier,
   currentBillingCycle,
+  planExpiresAt = null,
   plans,
   onUpdated
 }: ManagePlanDialogProps) {
@@ -133,7 +135,18 @@ export function ManagePlanDialog({
   const starterMessages = freePlan?.entitlements.monthlyMessageLimit ?? 20;
   const starterQuizzes = freePlan?.entitlements.monthlyQuizLimit ?? 3;
 
-  async function applyPlanChange(targetTier: PlanTier) {
+  const hasActiveCycleExpiry = Boolean(
+    planExpiresAt && new Date(planExpiresAt).getTime() > Date.now()
+  );
+  const formattedExpiry = planExpiresAt
+    ? new Intl.DateTimeFormat('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+      }).format(new Date(planExpiresAt))
+    : null;
+
+  async function applyPlanChange(targetTier: PlanTier, immediate = false) {
     setErrorMessage(null);
     setSuccessMessage(null);
     setBusyTier(targetTier);
@@ -147,7 +160,8 @@ export function ManagePlanDialog({
           credentials: 'include',
           body: JSON.stringify({
             targetPlanTier: targetTier,
-            billingCycle: targetTier === 'FREE' ? 'MONTHLY' : selectedCycle
+            billingCycle: targetTier === 'FREE' ? 'MONTHLY' : selectedCycle,
+            immediate
           })
         }
       );
@@ -162,9 +176,25 @@ export function ManagePlanDialog({
         return;
       }
 
+      if (body.mode === 'SCHEDULED_END_OF_CYCLE') {
+        setConfirmDowngrade(false);
+        const untilLabel = body.effectiveAt
+          ? new Intl.DateTimeFormat('en-US', {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric'
+            }).format(new Date(body.effectiveAt))
+          : formattedExpiry ?? 'the end of your billing cycle';
+        setSuccessMessage(
+          `Your plan will not auto-renew. You keep full ${currentTier} access until ${untilLabel}, then revert automatically to Starter (Free).`
+        );
+        await onUpdated();
+        return;
+      }
+
       if (body.mode === 'UPDATED') {
         setConfirmDowngrade(false);
-        setSuccessMessage('Your account has been switched to the Starter (Free) plan.');
+        setSuccessMessage('Your account has been switched to the Starter (Free) plan immediately.');
         await onUpdated();
         return;
       }
@@ -270,28 +300,48 @@ export function ManagePlanDialog({
         )}
 
         {confirmDowngrade && (
-          <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-amber-500/30 dark:bg-amber-500/10">
+          <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-500/30 dark:bg-amber-500/10">
             <div className="flex items-start gap-2.5">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <div className="text-xs leading-relaxed text-amber-900 dark:text-amber-200">
                 <p className="font-semibold">Downgrade to Starter (Free)?</p>
-                <p className="mt-0.5">
-                  You will keep lifetime access to all Owned Courses, while AI Tutor limits revert to {starterMessages} messages/month, {starterQuizzes} Auto-Quizzes/month, and Standard study mode.
-                </p>
+                {hasActiveCycleExpiry && formattedExpiry ? (
+                  <p className="mt-0.5">
+                    Tool School plans never auto-charge. You can keep your paid {currentTier} benefits until <strong>{formattedExpiry}</strong> (automatic downgrade on expiry), or downgrade immediately and forfeit the remaining days with no proration.
+                  </p>
+                ) : (
+                  <p className="mt-0.5">
+                    <strong>Immediate downgrade warning:</strong> Switching to Starter removes paid AI benefits immediately with no proration. You keep lifetime access to all Owned Courses, while AI Tutor limits revert to {starterMessages} messages/month and {starterQuizzes} Auto-Quizzes/month.
+                  </p>
+                )}
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {hasActiveCycleExpiry && formattedExpiry && (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busyTier !== null}
+                  onClick={() => void applyPlanChange('FREE', false)}
+                >
+                  {busyTier === 'FREE' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    `Keep Access Until ${formattedExpiry}`
+                  )}
+                </Button>
+              )}
               <Button
                 type="button"
                 size="sm"
                 variant="destructive"
                 disabled={busyTier !== null}
-                onClick={() => void applyPlanChange('FREE')}
+                onClick={() => void applyPlanChange('FREE', true)}
               >
                 {busyTier === 'FREE' ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  'Confirm Downgrade'
+                  'Downgrade Immediately (No Proration)'
                 )}
               </Button>
               <Button
@@ -302,7 +352,7 @@ export function ManagePlanDialog({
                 disabled={busyTier !== null}
                 onClick={() => setConfirmDowngrade(false)}
               >
-                Keep Current Plan
+                Cancel
               </Button>
             </div>
           </div>

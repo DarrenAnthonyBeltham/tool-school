@@ -65,6 +65,35 @@ describe('Hono API integration contracts', () => {
           courseId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
           chapterId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
         })
+      }),
+      app.request('/api/reviews/course/production-api-starter-kit-free-bootcamp', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rating: 5,
+          body: 'Great free lab with clear error handling patterns.'
+        })
+      }),
+      app.request('/api/labs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/submit', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          repoUrl: 'https://github.com/example/repo',
+          notes: 'Submitted project notes here.',
+          checkedItems: []
+        })
+      }),
+      app.request('/api/certificates/mine'),
+      app.request('/api/certificates/claim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ courseSlug: 'production-api-starter-kit-free-bootcamp' })
+      }),
+      app.request('/api/notifications/preferences'),
+      app.request('/api/notifications/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel: 'EMAIL' })
       })
     ]);
 

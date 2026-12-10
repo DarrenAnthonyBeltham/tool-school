@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  consumeMonthlyQuotaSlot,
   consumeSlidingWindowRateLimit,
   evaluateMonthlyQuota,
+  releaseMonthlyQuotaSlot,
   type RedisEvalLike
 } from './rate-limit';
 
@@ -111,5 +113,69 @@ describe('Monthly AI quota metering', () => {
     });
     expect(maxChat.allowed).toBe(true);
     expect(maxChat.remaining).toBe(1);
+  });
+
+  it('atomically reserves and refunds monthly quota slots without concurrency overshoot', async () => {
+    const counters = new Map<string, number>();
+    const client: RedisEvalLike = {
+      async eval(script, _numKeys, ...args) {
+        const key = String(args[0]);
+        if (script.includes('DECR')) {
+          const current = counters.get(key) ?? 0;
+          if (current <= 0) {
+            return 0;
+          }
+          const next = Math.max(0, current - 1);
+          counters.set(key, next);
+          return next;
+        }
+        const limit = Number(args[1]);
+        const seed = Number(args[3]);
+        const current = counters.has(key) ? (counters.get(key) ?? 0) : seed;
+        if (!counters.has(key)) {
+          counters.set(key, current);
+        }
+        if (current >= limit) {
+          return [0, current];
+        }
+        const next = current + 1;
+        counters.set(key, next);
+        return [1, next];
+      }
+    };
+
+    const burst = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        consumeMonthlyQuotaSlot({
+          client,
+          key: 'ts:quota:user-burst:2026-12',
+          limit: 3,
+          ttlSeconds: 3600,
+          seed: 0
+        })
+      )
+    );
+
+    const allowedCount = burst.filter((item) => item.allowed).length;
+    const deniedCount = burst.filter((item) => !item.allowed).length;
+    expect(allowedCount).toBe(3);
+    expect(deniedCount).toBe(7);
+
+    const afterRefund = await releaseMonthlyQuotaSlot({
+      client,
+      key: 'ts:quota:user-burst:2026-12'
+    });
+    expect(afterRefund).toBe(2);
+
+    const retry = await consumeMonthlyQuotaSlot({
+      client,
+      key: 'ts:quota:user-burst:2026-12',
+      limit: 3,
+      ttlSeconds: 3600,
+      seed: 0
+    });
+    expect(retry.allowed).toBe(true);
+    expect(retry.used).toBe(3);
+    expect(retry.remaining).toBe(0);
   });
 });

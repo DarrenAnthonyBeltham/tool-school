@@ -15,6 +15,34 @@
       "when": 1796836000000,
       "tag": "0001_multi_tier_ai_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796880000000,
+      "tag": "0002_moat_reviews_certs_labs_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796900000000,
+      "tag": "0003_moat_hardening_constraints",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796900100000,
+      "tag": "0004_production_readiness_and_growth",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796900200000,
+      "tag": "0005_review_reports_and_lab_appeals",
+      "breakpoints": true
     }
   ]
 }

@@ -4,5 +4,6 @@ export * from './plans';
 export * from './rbac';
 export * from './schemas/ai';
 export * from './schemas/billing';
+export * from './schemas/community';
 export * from './schemas/course';
 export * from './schemas/learning';

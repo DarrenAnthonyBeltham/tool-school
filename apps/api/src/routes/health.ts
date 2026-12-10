@@ -1,6 +1,8 @@
 import { sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { env } from '../env';
 import { db } from '../lib/db';
+import { checkWorkerHeartbeat } from '../lib/queue';
 import { redis } from '../lib/redis';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
 import type { AppBindings } from '../types';
@@ -39,7 +41,8 @@ healthRoutes.get('/health/ready', async (c) => {
     redisOk = false;
   }
 
-  const ready = postgresOk && redisOk;
+  const workerHealthy = env.EMBED_WORKER ? true : await checkWorkerHeartbeat();
+  const ready = postgresOk && redisOk && (!env.REQUIRE_WORKER_HEARTBEAT || workerHealthy);
 
   return c.json(
     {
@@ -48,7 +51,8 @@ healthRoutes.get('/health/ready', async (c) => {
       totalMs: Date.now() - startedAt,
       dependencies: {
         postgres: { ok: postgresOk, latencyMs: postgresMs },
-        redis: { ok: redisOk, latencyMs: redisMs }
+        redis: { ok: redisOk, latencyMs: redisMs },
+        worker: { ok: workerHealthy, embedded: env.EMBED_WORKER }
       }
     },
     ready ? 200 : 503

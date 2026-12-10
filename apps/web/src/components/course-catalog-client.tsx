@@ -2,7 +2,7 @@
 
 import { COURSE_LEVELS } from '@tool-school/shared';
 import { Button, Input } from '@tool-school/ui';
-import { ArrowLeft, ArrowRight, BookOpen, RotateCcw, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, RotateCcw, Search, Sparkles, Star, Wrench } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -18,6 +18,7 @@ interface PaginationState {
 
 export function CourseCatalogClient({
   courses,
+  freeLeadMagnet: initialFreeLeadMagnet = null,
   categories,
   pagination,
   initialQuery = '',
@@ -25,6 +26,7 @@ export function CourseCatalogClient({
   initialLevel = ''
 }: {
   courses: PublicCourseSummary[];
+  freeLeadMagnet?: PublicCourseSummary | null;
   categories: string[];
   pagination: PaginationState;
   initialQuery?: string;
@@ -95,8 +97,34 @@ export function CourseCatalogClient({
     initialQuery.trim() || initialCategory || initialLevel || query.trim() || selectedCategory || selectedLevel
   );
 
+  const freeLeadMagnet = !hasActiveFilters
+    ? initialFreeLeadMagnet ?? courses.find((course) => course.priceIdr <= 0) ?? null
+    : null;
+
   return (
     <div className="space-y-6">
+      {freeLeadMagnet && (
+        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-5 sm:flex-row sm:items-center dark:border-emerald-500/30 dark:bg-emerald-500/10">
+          <div className="space-y-1">
+            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+              <Sparkles className="h-3 w-3" />
+              FREE STARTER LAB · CERTIFICATE INCLUDED
+            </span>
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+              {freeLeadMagnet.title}
+            </h2>
+            <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
+              Try Tool School risk-free: ship a real REST API lab, practice with our cited AI Tutor, and claim a verifiable completion certificate at Rp 0.
+            </p>
+          </div>
+          <Button size="sm" asChild className="shrink-0">
+            <Link href={`/courses/${freeLeadMagnet.slug}`}>
+              Start Free Lab
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </Button>
+        </div>
+      )}
       <form
         onSubmit={handleSearchSubmit}
         className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center dark:border-zinc-800 dark:bg-zinc-950"
@@ -197,6 +225,11 @@ export function CourseCatalogClient({
                     <span className="rounded-md border border-zinc-200 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
                       {formatCourseLevel(course.level)}
                     </span>
+                    {course.priceIdr <= 0 && (
+                      <span className="rounded-md bg-emerald-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
+                        FREE
+                      </span>
+                    )}
                   </div>
 
                   <h2 className="text-base font-semibold text-zinc-900 group-hover:text-indigo-600 dark:text-zinc-50 dark:group-hover:text-indigo-400">
@@ -210,12 +243,26 @@ export function CourseCatalogClient({
                   )}
                 </div>
 
-                <div className="mt-5 flex items-center justify-between border-t border-zinc-100 pt-3 text-xs text-zinc-500 dark:border-zinc-900 dark:text-zinc-400">
-                  <span className="inline-flex items-center gap-1.5">
-                    <BookOpen className="h-3.5 w-3.5" />
-                    {course.chapterCount} {course.chapterCount === 1 ? 'chapter' : 'chapters'}
-                  </span>
-                  <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+                <div className="mt-5 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3 text-xs text-zinc-500 dark:border-zinc-900 dark:text-zinc-400">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="inline-flex items-center gap-1">
+                      <BookOpen className="h-3.5 w-3.5" />
+                      {course.chapterCount} {course.chapterCount === 1 ? 'chapter' : 'chapters'}
+                    </span>
+                    {(course.labCount ?? 0) > 0 && (
+                      <span className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400">
+                        <Wrench className="h-3.5 w-3.5" />
+                        {course.labCount} {course.labCount === 1 ? 'lab' : 'labs'}
+                      </span>
+                    )}
+                    {(course.reviewCount ?? 0) > 0 && course.averageRating != null && (
+                      <span className="inline-flex items-center gap-1 font-medium text-zinc-700 dark:text-zinc-300">
+                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                        {course.averageRating.toFixed(1)} ({course.reviewCount})
+                      </span>
+                    )}
+                  </div>
+                  <span className="shrink-0 font-mono font-semibold text-zinc-900 dark:text-zinc-100">
                     {formatIdr(course.priceIdr)}
                   </span>
                 </div>

@@ -7,9 +7,50 @@ import { db } from './db';
 import { getApiPlanDefinition } from './plans';
 import {
   getCurrentYearMonth,
+  getMonthlyQuizQuotaCacheKey,
   getMonthlyQuotaCacheKey,
   redis
 } from './redis';
+
+const RESERVE_MONTHLY_QUOTA_LUA = `
+local key = KEYS[1]
+local limit = tonumber(ARGV[1])
+local ttl = tonumber(ARGV[2])
+local seed = tonumber(ARGV[3])
+
+local current = redis.call('GET', key)
+if current == false then
+  current = seed
+  redis.call('SET', key, current, 'EX', ttl)
+else
+  current = tonumber(current) or 0
+end
+
+if current >= limit then
+  return {0, current}
+end
+
+local nextVal = redis.call('INCR', key)
+if redis.call('TTL', key) < 0 then
+  redis.call('EXPIRE', key, ttl)
+end
+return {1, nextVal}
+`;
+
+const REFUND_MONTHLY_QUOTA_LUA = `
+local key = KEYS[1]
+local current = tonumber(redis.call('GET', key))
+if not current or current <= 0 then
+  return 0
+end
+
+local nextVal = redis.call('DECR', key)
+if nextVal < 0 then
+  redis.call('SET', key, 0, 'KEEPTTL')
+  return 0
+end
+return nextVal
+`;
 
 const SLIDING_WINDOW_LUA = `
 local key = KEYS[1]
@@ -284,6 +325,215 @@ export async function checkMonthlyQuizQuota(params: {
     remaining: Math.max(0, limit - used),
     resetsAtIso: nextReset.toISOString()
   };
+}
+
+export interface MonthlyQuotaReservation {
+  allowed: boolean;
+  used: number;
+  limit: number;
+  remaining: number;
+}
+
+export async function consumeMonthlyQuotaSlot(params: {
+  client: RedisEvalLike;
+  key: string;
+  limit: number;
+  ttlSeconds: number;
+  seed: number;
+}): Promise<MonthlyQuotaReservation> {
+  const rawResult = await params.client.eval(
+    RESERVE_MONTHLY_QUOTA_LUA,
+    1,
+    params.key,
+    params.limit,
+    params.ttlSeconds,
+    params.seed
+  );
+
+  const tuple = Array.isArray(rawResult) ? rawResult : [0, params.limit];
+  const allowed = Number(tuple[0]) === 1;
+  const used = Number(tuple[1]) || 0;
+
+  return {
+    allowed,
+    used,
+    limit: params.limit,
+    remaining: Math.max(0, params.limit - used)
+  };
+}
+
+export async function releaseMonthlyQuotaSlot(params: {
+  client: RedisEvalLike;
+  key: string;
+}): Promise<number> {
+  const rawResult = await params.client.eval(REFUND_MONTHLY_QUOTA_LUA, 1, params.key);
+  return Math.max(0, Number(rawResult) || 0);
+}
+
+export async function reserveMonthlyAiQuota(params: {
+  userId: string;
+  planTier?: PlanTier;
+}): Promise<MonthlyQuotaResult> {
+  const now = new Date();
+  const { start, nextReset, ttlSeconds } = getMonthBoundariesUtc(now);
+  const yearMonth = getCurrentYearMonth(now);
+  const quotaKey = getMonthlyQuotaCacheKey(params.userId, yearMonth);
+  const planTier = params.planTier ?? (await getFreshUserPlanTier(params.userId));
+  const limit =
+    planTier === 'MAX'
+      ? env.AI_MAX_MONTHLY_MESSAGE_LIMIT
+      : planTier === 'PRO'
+        ? env.AI_PRO_MONTHLY_MESSAGE_LIMIT
+        : env.AI_FREE_MONTHLY_MESSAGE_LIMIT;
+
+  let seed = 0;
+  let keyExists = false;
+  try {
+    keyExists = (await redis.exists(quotaKey)) === 1;
+  } catch {
+    keyExists = false;
+  }
+
+  if (!keyExists) {
+    const rows = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(aiUsageLogs)
+      .where(
+        and(
+          eq(aiUsageLogs.userId, params.userId),
+          eq(aiUsageLogs.actionType, 'TUTOR_CHAT'),
+          gte(aiUsageLogs.createdAt, start)
+        )
+      );
+    seed = rows[0]?.count ?? 0;
+  }
+
+  try {
+    const reserved = await consumeMonthlyQuotaSlot({
+      client: redis,
+      key: quotaKey,
+      limit,
+      ttlSeconds,
+      seed
+    });
+    return {
+      allowed: reserved.allowed,
+      planTier,
+      used: reserved.used,
+      limit: reserved.limit,
+      remaining: reserved.remaining,
+      resetsAtIso: nextReset.toISOString()
+    };
+  } catch {
+    const evaluated = evaluateMonthlyQuota({
+      planTier,
+      used: seed,
+      freeLimit: env.AI_FREE_MONTHLY_MESSAGE_LIMIT,
+      proLimit: env.AI_PRO_MONTHLY_MESSAGE_LIMIT,
+      maxLimit: env.AI_MAX_MONTHLY_MESSAGE_LIMIT,
+      unlimitedForPro: false,
+      resetsAtIso: nextReset.toISOString()
+    });
+    return evaluated.allowed
+      ? {
+          ...evaluated,
+          used: evaluated.used + 1,
+          remaining: Math.max(0, evaluated.remaining - 1)
+        }
+      : evaluated;
+  }
+}
+
+export async function refundMonthlyAiQuota(userId: string): Promise<void> {
+  const quotaKey = getMonthlyQuotaCacheKey(userId, getCurrentYearMonth());
+  try {
+    await releaseMonthlyQuotaSlot({ client: redis, key: quotaKey });
+  } catch {
+    return;
+  }
+}
+
+export async function reserveMonthlyQuizQuota(params: {
+  userId: string;
+  planTier?: PlanTier;
+}): Promise<MonthlyQuizQuotaResult> {
+  const now = new Date();
+  const { start, nextReset, ttlSeconds } = getMonthBoundariesUtc(now);
+  const planTier = params.planTier ?? (await getFreshUserPlanTier(params.userId));
+  const plan = getApiPlanDefinition(planTier);
+  const limit = plan.entitlements.monthlyQuizLimit;
+
+  if (limit === null) {
+    return {
+      allowed: true,
+      planTier,
+      used: 0,
+      limit: null,
+      remaining: null,
+      resetsAtIso: nextReset.toISOString()
+    };
+  }
+
+  const yearMonth = getCurrentYearMonth(now);
+  const quotaKey = getMonthlyQuizQuotaCacheKey(params.userId, yearMonth);
+
+  let seed = 0;
+  let keyExists = false;
+  try {
+    keyExists = (await redis.exists(quotaKey)) === 1;
+  } catch {
+    keyExists = false;
+  }
+
+  if (!keyExists) {
+    const rows = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(aiUsageLogs)
+      .where(
+        and(
+          eq(aiUsageLogs.userId, params.userId),
+          eq(aiUsageLogs.actionType, 'AUTO_QUIZ'),
+          gte(aiUsageLogs.createdAt, start)
+        )
+      );
+    seed = rows[0]?.count ?? 0;
+  }
+
+  try {
+    const reserved = await consumeMonthlyQuotaSlot({
+      client: redis,
+      key: quotaKey,
+      limit,
+      ttlSeconds,
+      seed
+    });
+    return {
+      allowed: reserved.allowed,
+      planTier,
+      used: reserved.used,
+      limit: reserved.limit,
+      remaining: reserved.remaining,
+      resetsAtIso: nextReset.toISOString()
+    };
+  } catch {
+    return {
+      allowed: seed < limit,
+      planTier,
+      used: seed < limit ? seed + 1 : seed,
+      limit,
+      remaining: Math.max(0, limit - (seed < limit ? seed + 1 : seed)),
+      resetsAtIso: nextReset.toISOString()
+    };
+  }
+}
+
+export async function refundMonthlyQuizQuota(userId: string): Promise<void> {
+  const quotaKey = getMonthlyQuizQuotaCacheKey(userId, getCurrentYearMonth());
+  try {
+    await releaseMonthlyQuotaSlot({ client: redis, key: quotaKey });
+  } catch {
+    return;
+  }
 }
 
 export async function incrementMonthlyAiQuota(userId: string): Promise<void> {

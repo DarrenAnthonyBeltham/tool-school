@@ -18,6 +18,14 @@ function mapMidtransOutcome(
   if (transactionStatus === 'capture') {
     return fraudStatus === 'challenge' ? 'PENDING' : 'PAID';
   }
+  if (
+    transactionStatus === 'refund' ||
+    transactionStatus === 'partial_refund' ||
+    transactionStatus === 'chargeback' ||
+    transactionStatus === 'partial_chargeback'
+  ) {
+    return 'REFUNDED';
+  }
   if (transactionStatus === 'expire') {
     return 'EXPIRED';
   }

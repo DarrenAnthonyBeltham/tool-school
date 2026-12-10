@@ -22,7 +22,8 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { trackAnalyticsEvent } from '@/lib/analytics';
 import { getPublicApiUrl } from '@/lib/api-client';
 import type { SubscriptionChangeResponse } from '@/lib/api-types';
 import { formatIdr } from '@/lib/format';
@@ -88,6 +89,13 @@ export function PricingPlansClient({
   );
   const [busyTier, setBusyTier] = useState<PlanTier | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    trackAnalyticsEvent({
+      eventName: 'pricing_view',
+      metadata: { currentTier: currentTier ?? 'ANON' }
+    });
+  }, [currentTier]);
 
   const annualDiscountPercent =
     plans.find((plan) => plan.annualSavingsPercent > 0)?.annualSavingsPercent ?? 0;
