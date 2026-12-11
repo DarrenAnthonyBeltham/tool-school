@@ -38,7 +38,9 @@ export class StripePaymentProvider implements PaymentProvider {
   }
 
   private hasPlaceholderKey(): boolean {
-    return this.secretKey.includes('replace-me');
+    return (
+      this.secretKey.includes('replace-me') || this.secretKey.includes('placeholder')
+    );
   }
 
   public async createCheckoutSession(
@@ -151,6 +153,11 @@ export class StripePaymentProvider implements PaymentProvider {
       throw new AppError('VALIDATION_ERROR', 400, 'Stripe webhook metadata missing orderId');
     }
 
+    const grossAmountIdr =
+      typeof event.data.object.amount_total === 'number'
+        ? event.data.object.amount_total / 100
+        : undefined;
+
     return {
       provider: 'STRIPE',
       eventId: `stripe:${event.id}`,
@@ -158,6 +165,7 @@ export class StripePaymentProvider implements PaymentProvider {
       orderId,
       providerRef: event.data.object.id,
       outcome: mapStripeOutcome(event.type, event.data.object.payment_status),
+      grossAmountIdr,
       rawPayload: parsedJson as Record<string, unknown>
     };
   }

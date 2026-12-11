@@ -1,16 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { courses, enrollments, orders, users } from '@tool-school/db';
+import { courses, enrollments, orders, promoCodes, users } from '@tool-school/db';
 import {
   AppError,
   calculateOrderFees,
+  calculatePromoDiscountIdr,
   checkoutRequestSchema,
   formatSubscriptionOrderLabel,
   getOrderTypeForPlanTier,
+  validatePromoCodeSchema,
   type BillingCycle,
   type OrderType,
-  type PlanTier
+  type PlanTier,
+  type PromoDiscountType
 } from '@tool-school/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../env';
 import { db } from '../lib/db';
@@ -24,6 +27,90 @@ import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
 import type { AppBindings } from '../types';
 
 export const checkoutRoutes = new Hono<AppBindings>({ strict: false });
+
+async function resolveBaseAmountForPromo(input: {
+  orderType: OrderType;
+  courseId?: string;
+  courseSlug?: string;
+  targetPlanTier?: 'PRO' | 'MAX';
+  billingCycle?: BillingCycle;
+}): Promise<number> {
+  if (input.orderType === 'COURSE_PURCHASE') {
+    const rows = await db
+      .select({ priceIdr: courses.priceIdr, status: courses.status })
+      .from(courses)
+      .where(
+        input.courseId
+          ? eq(courses.id, input.courseId)
+          : eq(courses.slug, input.courseSlug ?? '')
+      )
+      .limit(1);
+    const course = rows[0];
+    if (!course || course.status !== 'PUBLISHED') {
+      throw new AppError('NOT_FOUND', 404, 'Published course not found');
+    }
+    return course.priceIdr;
+  }
+
+  const tier: 'PRO' | 'MAX' =
+    input.targetPlanTier ?? (input.orderType === 'AI_MAX_SUBSCRIPTION' ? 'MAX' : 'PRO');
+  return getApiPlanPriceIdr(tier, input.billingCycle ?? 'MONTHLY');
+}
+
+async function evaluatePromoCode(rawCode: string, baseAmountIdr: number) {
+  const normalizedCode = rawCode.trim().toUpperCase();
+  const rows = await db
+    .select()
+    .from(promoCodes)
+    .where(eq(promoCodes.code, normalizedCode))
+    .limit(1);
+
+  const promo = rows[0];
+  if (!promo || !promo.isActive) {
+    throw new AppError('NOT_FOUND', 404, 'Promo code is invalid or inactive');
+  }
+  if (promo.expiresAt && promo.expiresAt.getTime() <= Date.now()) {
+    throw new AppError('CONFLICT', 409, 'This promo code has expired');
+  }
+  if (promo.maxUses !== null && promo.usedCount >= promo.maxUses) {
+    throw new AppError('CONFLICT', 409, 'This promo code has reached its redemption limit');
+  }
+  if (baseAmountIdr < promo.minAmountIdr) {
+    throw new AppError(
+      'CONFLICT',
+      409,
+      `This promo code requires a minimum purchase of Rp ${promo.minAmountIdr.toLocaleString('id-ID')}`
+    );
+  }
+
+  const discountType: PromoDiscountType =
+    promo.discountType === 'FIXED_IDR' ? 'FIXED_IDR' : 'PERCENT';
+  const { discountIdr, finalAmountIdr } = calculatePromoDiscountIdr({
+    baseAmountIdr,
+    discountType,
+    discountValue: promo.discountValue
+  });
+
+  return {
+    id: promo.id,
+    code: promo.code,
+    discountType,
+    discountValue: promo.discountValue,
+    baseAmountIdr,
+    discountIdr,
+    finalAmountIdr
+  };
+}
+
+checkoutRoutes.post('/validate-promo', requireAuth, async (c) => {
+  const body = await parseJsonBody(c, validatePromoCodeSchema);
+  const baseAmountIdr = await resolveBaseAmountForPromo(body);
+  if (baseAmountIdr <= 0) {
+    throw new AppError('CONFLICT', 409, 'Free courses do not require a promo code');
+  }
+  const promo = await evaluatePromoCode(body.code, baseAmountIdr);
+  return c.json({ promo });
+});
 
 checkoutRoutes.post('/', requireAuth, async (c) => {
   const user = getAuthenticatedUser(c);
@@ -217,6 +304,33 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
     itemName = formatSubscriptionOrderLabel(resolvedOrderType, resolvedTier, resolvedCycle);
   }
 
+  let appliedPromoCode: string | null = null;
+  let discountIdr = 0;
+
+  const trimmedPromo = body.promoCode?.trim();
+  if (trimmedPromo && amountIdr > 0) {
+    const promo = await evaluatePromoCode(trimmedPromo, amountIdr);
+    const claimed = await db
+      .update(promoCodes)
+      .set({ usedCount: sql`${promoCodes.usedCount} + 1` })
+      .where(
+        and(
+          eq(promoCodes.id, promo.id),
+          eq(promoCodes.isActive, true),
+          or(isNull(promoCodes.maxUses), lt(promoCodes.usedCount, promoCodes.maxUses))
+        )
+      )
+      .returning({ id: promoCodes.id });
+
+    if (!claimed[0]) {
+      throw new AppError('CONFLICT', 409, 'This promo code has reached its redemption limit');
+    }
+
+    appliedPromoCode = promo.code;
+    discountIdr = promo.discountIdr;
+    amountIdr = promo.finalAmountIdr;
+  }
+
   const fees = calculateOrderFees(amountIdr, resolvedOrderType, env.PLATFORM_FEE_PERCENT);
 
   const insertedRows = await db
@@ -228,6 +342,8 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
       targetPlanTier,
       billingCycle,
       amountIdr: fees.amountIdr,
+      discountIdr,
+      promoCode: appliedPromoCode,
       platformFeeIdr: fees.platformFeeIdr,
       creatorNetIdr: fees.creatorNetIdr,
       status: 'PENDING',
@@ -240,20 +356,37 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
     throw new AppError('INTERNAL_ERROR', 500, 'Failed to create checkout order');
   }
 
-  const session = await provider.createCheckoutSession({
-    orderId: order.id,
-    userId: user.id,
-    userEmail: user.email,
-    userName: user.name,
-    orderType: resolvedOrderType,
-    courseId,
-    targetPlanTier,
-    billingCycle,
-    itemName,
-    amountIdr: fees.amountIdr,
-    successUrl: `${appUrl}/billing?payment=success&orderId=${order.id}`,
-    cancelUrl: `${appUrl}/billing`
-  });
+  let session: Awaited<ReturnType<typeof provider.createCheckoutSession>>;
+  try {
+    session = await provider.createCheckoutSession({
+      orderId: order.id,
+      userId: user.id,
+      userEmail: user.email,
+      userName: user.name,
+      orderType: resolvedOrderType,
+      courseId,
+      targetPlanTier,
+      billingCycle,
+      itemName,
+      amountIdr: fees.amountIdr,
+      successUrl: `${appUrl}/billing?payment=success&orderId=${order.id}`,
+      cancelUrl: `${appUrl}/billing`
+    });
+  } catch (error) {
+    await db.transaction(async (tx) => {
+      await tx
+        .update(orders)
+        .set({ status: 'FAILED' })
+        .where(and(eq(orders.id, order.id), eq(orders.status, 'PENDING')));
+      if (appliedPromoCode) {
+        await tx
+          .update(promoCodes)
+          .set({ usedCount: sql`greatest(${promoCodes.usedCount} - 1, 0)` })
+          .where(eq(promoCodes.code, appliedPromoCode));
+      }
+    });
+    throw error;
+  }
 
   await db
     .update(orders)
@@ -269,6 +402,8 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
         targetPlanTier: order.targetPlanTier,
         billingCycle: order.billingCycle,
         amountIdr: order.amountIdr,
+        discountIdr: order.discountIdr,
+        promoCode: order.promoCode,
         platformFeeIdr: order.platformFeeIdr,
         creatorNetIdr: order.creatorNetIdr,
         status: order.status,

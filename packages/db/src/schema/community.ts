@@ -206,3 +206,32 @@ export const analyticsEvents = pgTable(
     index('analytics_events_course_name_idx').on(table.courseId, table.eventName)
   ]
 );
+
+export const chapterDiscussions = pgTable(
+  'chapter_discussions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    courseId: uuid('course_id')
+      .notNull()
+      .references(() => courses.id, { onDelete: 'cascade' }),
+    chapterId: uuid('chapter_id')
+      .notNull()
+      .references(() => chapters.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    parentId: uuid('parent_id'),
+    body: text('body').notNull(),
+    isPinned: boolean('is_pinned').notNull().default(false),
+    isCreatorAnswer: boolean('is_creator_answer').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    index('chapter_discussions_chapter_id_created_at_idx').on(
+      table.chapterId,
+      desc(table.createdAt)
+    ),
+    index('chapter_discussions_course_id_idx').on(table.courseId)
+  ]
+);

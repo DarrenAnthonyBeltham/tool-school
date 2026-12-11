@@ -14,6 +14,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Input,
   Progress
 } from '@tool-school/ui';
 import {
@@ -21,8 +22,11 @@ import {
   BookOpen,
   CreditCard,
   Download,
+  RefreshCw,
   SlidersHorizontal,
-  Sparkles
+  Sparkles,
+  Tag,
+  X
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -66,6 +70,14 @@ export function BillingPortalClient({
   const [managePlanOpen, setManagePlanOpen] = useState(false);
   const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [promoInput, setPromoInput] = useState('');
+  const [promoLoading, setPromoLoading] = useState(false);
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    discountIdr: number;
+    finalAmountIdr: number;
+  } | null>(null);
+  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
 
   const activeTier = overview.subscription.planTier;
   const activeCycle = overview.subscription.billingCycle ?? 'MONTHLY';
@@ -95,9 +107,73 @@ export function BillingPortalClient({
     year: 'numeric'
   }).format(new Date(overview.quota.resetsAt));
 
+  async function handleValidatePromo() {
+    if (!checkoutCourse || promoInput.trim().length < 3) {
+      return;
+    }
+    setPromoLoading(true);
+    setErrorMessage(null);
+    try {
+      const response = await apiClientFetch<{
+        promo: { code: string; discountIdr: number; finalAmountIdr: number };
+      }>('/api/checkout/validate-promo', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: promoInput.trim(),
+          orderType: 'COURSE_PURCHASE',
+          courseId: checkoutCourse.course.id
+        })
+      });
+      setAppliedPromo(response.promo);
+    } catch (error) {
+      setAppliedPromo(null);
+      setErrorMessage(
+        error instanceof ClientApiError ? error.message : 'Unable to validate promo code.'
+      );
+    } finally {
+      setPromoLoading(false);
+    }
+  }
+
+  async function handleRetryPendingOrder(orderId: string) {
+    setBusyOrderId(orderId);
+    setErrorMessage(null);
+    try {
+      const response = await apiClientFetch<{ checkoutUrl: string }>(
+        `/api/billing/orders/${orderId}/retry`,
+        { method: 'POST' }
+      );
+      if (response.checkoutUrl) {
+        window.location.assign(response.checkoutUrl);
+      }
+    } catch (error) {
+      setErrorMessage(
+        error instanceof ClientApiError ? error.message : 'Unable to resume payment.'
+      );
+    } finally {
+      setBusyOrderId(null);
+    }
+  }
+
+  async function handleCancelPendingOrder(orderId: string) {
+    setBusyOrderId(orderId);
+    setErrorMessage(null);
+    try {
+      await apiClientFetch(`/api/billing/orders/${orderId}`, { method: 'DELETE' });
+      router.refresh();
+    } catch (error) {
+      setErrorMessage(
+        error instanceof ClientApiError ? error.message : 'Unable to cancel pending order.'
+      );
+    } finally {
+      setBusyOrderId(null);
+    }
+  }
+
   async function initiateCheckout(payload: {
     orderType: 'COURSE_PURCHASE' | 'AI_PRO_SUBSCRIPTION' | 'AI_MAX_SUBSCRIPTION';
     courseId?: string;
+    promoCode?: string;
   }) {
     setIsCheckingOut(true);
     setErrorMessage(null);
@@ -179,22 +255,69 @@ export function BillingPortalClient({
                   One-time lifetime access · {checkoutCourse.syllabus.length} chapters · Course-scoped AI Tutor included
                 </CardDescription>
               </div>
-              <div className="flex items-center gap-4">
-                <span className="font-mono text-xl font-bold text-zinc-900 dark:text-zinc-50">
-                  {formatIdr(checkoutCourse.course.priceIdr)}
-                </span>
-                <Button
-                  disabled={isCheckingOut}
-                  onClick={() =>
-                    void initiateCheckout({
-                      orderType: 'COURSE_PURCHASE',
-                      courseId: checkoutCourse.course.id
-                    })
-                  }
-                >
-                  <CreditCard className="h-4 w-4" />
-                  {isCheckingOut ? 'Creating Order...' : 'Proceed to Checkout'}
-                </Button>
+              <div className="flex flex-col items-end gap-3">
+                <div className="flex items-center gap-4">
+                  <div className="text-right">
+                    {appliedPromo && (
+                      <p className="font-mono text-xs text-zinc-400 line-through">
+                        {formatIdr(checkoutCourse.course.priceIdr)}
+                      </p>
+                    )}
+                    <span className="font-mono text-xl font-bold text-zinc-900 dark:text-zinc-50">
+                      {formatIdr(appliedPromo ? appliedPromo.finalAmountIdr : checkoutCourse.course.priceIdr)}
+                    </span>
+                  </div>
+                  <Button
+                    disabled={isCheckingOut}
+                    onClick={() =>
+                      void initiateCheckout({
+                        orderType: 'COURSE_PURCHASE',
+                        courseId: checkoutCourse.course.id,
+                        promoCode: appliedPromo?.code
+                      })
+                    }
+                  >
+                    <CreditCard className="h-4 w-4" />
+                    {isCheckingOut ? 'Creating Order...' : 'Proceed to Checkout'}
+                  </Button>
+                </div>
+
+                {checkoutCourse.course.priceIdr > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={promoInput}
+                      onChange={(event) => setPromoInput(event.target.value.toUpperCase())}
+                      placeholder="Promo code"
+                      className="h-8 w-36 font-mono text-xs uppercase"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={promoLoading || promoInput.trim().length < 3}
+                      onClick={() => void handleValidatePromo()}
+                    >
+                      <Tag className="h-3.5 w-3.5" />
+                      {promoLoading ? 'Checking...' : 'Apply'}
+                    </Button>
+                    {appliedPromo && (
+                      <Badge variant="success">
+                        {appliedPromo.code} (-{formatIdr(appliedPromo.discountIdr)})
+                        <button
+                          type="button"
+                          aria-label="Remove promo code"
+                          onClick={() => {
+                            setAppliedPromo(null);
+                            setPromoInput('');
+                          }}
+                          className="ml-1 cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </Badge>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </CardHeader>
@@ -392,6 +515,28 @@ export function BillingPortalClient({
                               PDF
                             </a>
                           </Button>
+                        ) : order.status === 'PENDING' ? (
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              type="button"
+                              variant="primary"
+                              size="sm"
+                              disabled={busyOrderId === order.id}
+                              onClick={() => void handleRetryPendingOrder(order.id)}
+                            >
+                              <RefreshCw className="h-3 w-3" />
+                              Resume
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={busyOrderId === order.id}
+                              onClick={() => void handleCancelPendingOrder(order.id)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
                         ) : (
                           <span className="text-xs text-zinc-400">—</span>
                         )}

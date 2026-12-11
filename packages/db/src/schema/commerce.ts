@@ -1,5 +1,6 @@
 import { desc } from 'drizzle-orm';
 import {
+  boolean,
   index,
   integer,
   jsonb,
@@ -32,6 +33,8 @@ export const orders = pgTable(
     targetPlanTier: planTierEnum('target_plan_tier'),
     billingCycle: billingCycleEnum('billing_cycle'),
     amountIdr: integer('amount_idr').notNull(),
+    discountIdr: integer('discount_idr').notNull().default(0),
+    promoCode: text('promo_code'),
     platformFeeIdr: integer('platform_fee_idr').notNull(),
     creatorNetIdr: integer('creator_net_idr').notNull(),
     status: orderStatusEnum('status').notNull().default('PENDING'),
@@ -92,4 +95,21 @@ export const aiUsageLogs = pgTable(
   (table) => [
     index('ai_usage_logs_user_id_created_at_idx').on(table.userId, desc(table.createdAt))
   ]
+);
+
+export const promoCodes = pgTable(
+  'promo_codes',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    code: text('code').notNull().unique(),
+    discountType: text('discount_type').notNull(),
+    discountValue: integer('discount_value').notNull(),
+    maxUses: integer('max_uses'),
+    usedCount: integer('used_count').notNull().default(0),
+    minAmountIdr: integer('min_amount_idr').notNull().default(0),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index('promo_codes_is_active_idx').on(table.isActive)]
 );

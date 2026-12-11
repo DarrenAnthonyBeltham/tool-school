@@ -423,6 +423,14 @@ export interface BillingOverviewResponse {
     courseTitle: string;
     category: string;
     level: CourseLevel;
+    totalChapters?: number;
+    completedChapters?: number;
+    totalLabs?: number;
+    passedLabs?: number;
+    pendingReviewLabs?: number;
+    needsRevisionLabs?: number;
+    certificateCode?: string | null;
+    nextChapterSlug?: string | null;
   }>;
   orders: Array<{
     id: string;
@@ -433,6 +441,8 @@ export interface BillingOverviewResponse {
     targetPlanTier: PlanTier | null;
     billingCycle: BillingCycle | null;
     amountIdr: number;
+    discountIdr?: number;
+    promoCode?: string | null;
     platformFeeIdr: number;
     creatorNetIdr: number;
     status: OrderStatus;

@@ -1,5 +1,6 @@
 import {
   certificates,
+  chapterDiscussions,
   chapterProgress,
   chapters,
   courseLabs,
@@ -10,9 +11,11 @@ import {
 import {
   AppError,
   canReadChapter,
+  createChapterDiscussionSchema,
+  pinChapterDiscussionSchema,
   updateChapterProgressSchema
 } from '@tool-school/shared';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
@@ -350,4 +353,243 @@ learnRoutes.get('/:courseSlug/chapters/:chapterId/pdf-url', async (c) => {
 
   const downloadUrl = await createChapterPdfDownloadUrl(chapter.pdfKey);
   return c.json({ downloadUrl });
+});
+
+learnRoutes.get('/:courseSlug/chapters/:chapterId/discussions', async (c) => {
+  const user = c.get('user');
+  const courseSlug = c.req.param('courseSlug');
+  const chapterId = parseUuidParam(c.req.param('chapterId'), 'chapterId');
+
+  const courseRows = await db
+    .select({ id: courses.id, creatorId: courses.creatorId, status: courses.status })
+    .from(courses)
+    .where(eq(courses.slug, courseSlug))
+    .limit(1);
+
+  const course = courseRows[0];
+  if (!course) {
+    throw new AppError('NOT_FOUND', 404, 'Course not found');
+  }
+
+  const chapterRows = await db
+    .select({ id: chapters.id, isFreePreview: chapters.isFreePreview })
+    .from(chapters)
+    .where(and(eq(chapters.id, chapterId), eq(chapters.courseId, course.id)))
+    .limit(1);
+
+  const chapter = chapterRows[0];
+  if (!chapter) {
+    throw new AppError('NOT_FOUND', 404, 'Chapter not found');
+  }
+
+  const hasActiveEnrollment = user
+    ? await hasActiveEnrollmentCached(user.id, course.id)
+    : false;
+  const allowed = canReadChapter({
+    user,
+    courseCreatorId: course.creatorId,
+    isFreePreview: chapter.isFreePreview,
+    hasActiveEnrollment
+  });
+
+  if (!allowed) {
+    throw new AppError('FORBIDDEN', 403, 'Enroll to view chapter discussions');
+  }
+
+  const rows = await db
+    .select({
+      id: chapterDiscussions.id,
+      parentId: chapterDiscussions.parentId,
+      body: chapterDiscussions.body,
+      isPinned: chapterDiscussions.isPinned,
+      isCreatorAnswer: chapterDiscussions.isCreatorAnswer,
+      createdAt: chapterDiscussions.createdAt,
+      userId: chapterDiscussions.userId,
+      authorName: users.name,
+      authorRole: users.role
+    })
+    .from(chapterDiscussions)
+    .innerJoin(users, eq(chapterDiscussions.userId, users.id))
+    .where(
+      and(
+        eq(chapterDiscussions.courseId, course.id),
+        eq(chapterDiscussions.chapterId, chapter.id)
+      )
+    )
+    .orderBy(desc(chapterDiscussions.isPinned), asc(chapterDiscussions.createdAt))
+    .limit(150);
+
+  const canModerate = Boolean(
+    user && (user.role === 'ADMIN' || user.id === course.creatorId)
+  );
+
+  return c.json({
+    canPost: Boolean(user && (canModerate || hasActiveEnrollment)),
+    canModerate,
+    items: rows.map((row) => ({
+      id: row.id,
+      parentId: row.parentId,
+      body: row.body,
+      isPinned: row.isPinned,
+      isCreatorAnswer: row.isCreatorAnswer,
+      createdAt: row.createdAt,
+      authorName: row.authorName,
+      authorRole: row.authorRole,
+      isMine: Boolean(user && user.id === row.userId)
+    }))
+  });
+});
+
+learnRoutes.post('/:courseSlug/chapters/:chapterId/discussions', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  const courseSlug = c.req.param('courseSlug');
+  const chapterId = parseUuidParam(c.req.param('chapterId'), 'chapterId');
+  const body = await parseJsonBody(c, createChapterDiscussionSchema);
+
+  const courseRows = await db
+    .select({ id: courses.id, creatorId: courses.creatorId })
+    .from(courses)
+    .where(eq(courses.slug, courseSlug))
+    .limit(1);
+
+  const course = courseRows[0];
+  if (!course) {
+    throw new AppError('NOT_FOUND', 404, 'Course not found');
+  }
+
+  const chapterRows = await db
+    .select({ id: chapters.id })
+    .from(chapters)
+    .where(and(eq(chapters.id, chapterId), eq(chapters.courseId, course.id)))
+    .limit(1);
+
+  if (!chapterRows[0]) {
+    throw new AppError('NOT_FOUND', 404, 'Chapter not found');
+  }
+
+  const isPrivileged = user.role === 'ADMIN' || user.id === course.creatorId;
+  const enrolled = isPrivileged
+    ? true
+    : await hasActiveEnrollmentCached(user.id, course.id);
+
+  if (!enrolled) {
+    throw new AppError('FORBIDDEN', 403, 'Active enrollment is required to post in chapter Q&A');
+  }
+
+  if (body.parentId) {
+    const parentRows = await db
+      .select({ id: chapterDiscussions.id, parentId: chapterDiscussions.parentId })
+      .from(chapterDiscussions)
+      .where(
+        and(
+          eq(chapterDiscussions.id, body.parentId),
+          eq(chapterDiscussions.chapterId, chapterId)
+        )
+      )
+      .limit(1);
+
+    if (!parentRows[0]) {
+      throw new AppError('NOT_FOUND', 404, 'Parent question not found');
+    }
+    if (parentRows[0].parentId) {
+      throw new AppError('VALIDATION_ERROR', 400, 'Replies can only be nested one level deep');
+    }
+  }
+
+  const inserted = await db
+    .insert(chapterDiscussions)
+    .values({
+      courseId: course.id,
+      chapterId,
+      userId: user.id,
+      parentId: body.parentId ?? null,
+      body: body.body,
+      isCreatorAnswer: isPrivileged
+    })
+    .returning();
+
+  const created = inserted[0];
+  return c.json(
+    {
+      discussion: {
+        id: created!.id,
+        parentId: created!.parentId,
+        body: created!.body,
+        isPinned: created!.isPinned,
+        isCreatorAnswer: created!.isCreatorAnswer,
+        createdAt: created!.createdAt,
+        authorName: user.name,
+        authorRole: user.role,
+        isMine: true
+      }
+    },
+    201
+  );
+});
+
+learnRoutes.patch('/discussions/:discussionId/pin', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  const discussionId = parseUuidParam(c.req.param('discussionId'), 'discussionId');
+  const body = await parseJsonBody(c, pinChapterDiscussionSchema);
+
+  const rows = await db
+    .select({
+      id: chapterDiscussions.id,
+      creatorId: courses.creatorId
+    })
+    .from(chapterDiscussions)
+    .innerJoin(courses, eq(chapterDiscussions.courseId, courses.id))
+    .where(eq(chapterDiscussions.id, discussionId))
+    .limit(1);
+
+  const target = rows[0];
+  if (!target) {
+    throw new AppError('NOT_FOUND', 404, 'Discussion post not found');
+  }
+
+  if (user.role !== 'ADMIN' && user.id !== target.creatorId) {
+    throw new AppError('FORBIDDEN', 403, 'Only course creators or admins can pin answers');
+  }
+
+  const updated = await db
+    .update(chapterDiscussions)
+    .set({ isPinned: body.isPinned, updatedAt: new Date() })
+    .where(eq(chapterDiscussions.id, discussionId))
+    .returning({ id: chapterDiscussions.id, isPinned: chapterDiscussions.isPinned });
+
+  return c.json({ discussion: updated[0] });
+});
+
+learnRoutes.delete('/discussions/:discussionId', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  const discussionId = parseUuidParam(c.req.param('discussionId'), 'discussionId');
+
+  const rows = await db
+    .select({
+      id: chapterDiscussions.id,
+      userId: chapterDiscussions.userId,
+      creatorId: courses.creatorId
+    })
+    .from(chapterDiscussions)
+    .innerJoin(courses, eq(chapterDiscussions.courseId, courses.id))
+    .where(eq(chapterDiscussions.id, discussionId))
+    .limit(1);
+
+  const target = rows[0];
+  if (!target) {
+    throw new AppError('NOT_FOUND', 404, 'Discussion post not found');
+  }
+
+  const canDelete =
+    user.role === 'ADMIN' || user.id === target.userId || user.id === target.creatorId;
+  if (!canDelete) {
+    throw new AppError('FORBIDDEN', 403, 'You cannot delete this post');
+  }
+
+  await db
+    .delete(chapterDiscussions)
+    .where(eq(chapterDiscussions.parentId, discussionId));
+  await db.delete(chapterDiscussions).where(eq(chapterDiscussions.id, discussionId));
+
+  return c.json({ deleted: true });
 });

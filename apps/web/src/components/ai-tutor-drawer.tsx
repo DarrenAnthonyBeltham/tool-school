@@ -8,7 +8,7 @@ import {
   type PlanTier
 } from '@tool-school/shared';
 import { Badge, Button, Input } from '@tool-school/ui';
-import { ArrowUp, BookMarked, Lock, Sparkles, Square } from 'lucide-react';
+import { ArrowUp, BookMarked, Lock, Sparkles, Square, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import {
   Children,
@@ -112,7 +112,8 @@ export function AiTutorDrawer({
   planTier = 'FREE',
   isAuthenticated,
   hasActiveEnrollment,
-  onSelectChapterByPosition
+  onSelectChapterByPosition,
+  onClose
 }: {
   courseId: string;
   courseSlug: string;
@@ -122,15 +123,19 @@ export function AiTutorDrawer({
   isAuthenticated: boolean;
   hasActiveEnrollment: boolean;
   onSelectChapterByPosition: (position: number) => void;
+  onClose?: () => void;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [studyMode, setStudyMode] = useState<AiStudyMode>('STANDARD');
   const [lockedModeHint, setLockedModeHint] = useState<string | null>(null);
+  const [hydratedStorage, setHydratedStorage] = useState(false);
 
   const plan = getPlanDefinition(planTier);
+  const storageKey = `tool_school_tutor_chat_${courseId}`;
 
   const {
     messages,
+    setMessages,
     input,
     handleInputChange,
     handleSubmit,
@@ -149,6 +154,49 @@ export function AiTutorDrawer({
   });
 
   const isStreaming = status === 'submitted' || status === 'streaming';
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(storageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Array<{
+          id: string;
+          role: 'user' | 'assistant';
+          content: string;
+        }>;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setMessages(parsed.slice(-40));
+        }
+      }
+    } catch {
+      void 0;
+    } finally {
+      setHydratedStorage(true);
+    }
+  }, [storageKey, setMessages]);
+
+  useEffect(() => {
+    if (!hydratedStorage || isStreaming) {
+      return;
+    }
+    try {
+      const compact = messages
+        .filter((item) => item.role === 'user' || item.role === 'assistant')
+        .slice(-40)
+        .map((item) => ({
+          id: item.id,
+          role: item.role,
+          content: item.content
+        }));
+      if (compact.length === 0) {
+        window.localStorage.removeItem(storageKey);
+      } else {
+        window.localStorage.setItem(storageKey, JSON.stringify(compact));
+      }
+    } catch {
+      void 0;
+    }
+  }, [hydratedStorage, isStreaming, messages, storageKey]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -223,14 +271,44 @@ export function AiTutorDrawer({
           ];
 
   return (
-    <aside className="flex w-96 shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+    <aside className="fixed inset-y-14 right-0 z-30 flex w-full max-w-sm shrink-0 flex-col border-l border-zinc-200 bg-white shadow-xl lg:static lg:z-auto lg:w-96 lg:max-w-none lg:shadow-none dark:border-zinc-800 dark:bg-zinc-950">
       <div className="border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 text-sm font-semibold text-zinc-900 dark:text-zinc-50">
             <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
             Course AI Tutor
           </span>
-          <Badge variant="accent">{plan.entitlements.ragTopK}x RAG</Badge>
+          <div className="flex items-center gap-1.5">
+            <Badge variant="accent">{plan.entitlements.ragTopK}x RAG</Badge>
+            {messages.length > 0 && !isStreaming && (
+              <button
+                type="button"
+                aria-label="Clear tutor chat"
+                title="Clear chat"
+                onClick={() => {
+                  setMessages([]);
+                  try {
+                    window.localStorage.removeItem(storageKey);
+                  } catch {
+                    void 0;
+                  }
+                }}
+                className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {onClose && (
+              <button
+                type="button"
+                aria-label="Close AI Tutor"
+                onClick={onClose}
+                className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 lg:hidden dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
         </div>
         <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
           Grounded exclusively in indexed chapters of {courseTitle}.

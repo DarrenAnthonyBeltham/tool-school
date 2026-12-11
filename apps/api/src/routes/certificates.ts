@@ -5,7 +5,8 @@ import {
   chapters,
   courseLabs,
   courses,
-  labSubmissions
+  labSubmissions,
+  users
 } from '@tool-school/db';
 import {
   AppError,
@@ -20,7 +21,7 @@ import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
 import { enqueueLifecycleNotification } from '../lib/notifications';
 import { redis } from '../lib/redis';
-import { parseJsonBody } from '../lib/validation';
+import { parseJsonBody, parseUuidParam } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
 import type { AppBindings } from '../types';
 
@@ -109,6 +110,85 @@ certificateRoutes.get('/mine', requireAuth, async (c) => {
     .orderBy(desc(certificates.issuedAt));
 
   return c.json({ items: rows });
+});
+
+certificateRoutes.get('/portfolio/:userId', async (c) => {
+  await enforcePublicCertRateLimit(
+    'lookup',
+    extractClientIp(c.req.raw.headers),
+    PUBLIC_CERT_LOOKUP_LIMIT_PER_MIN
+  );
+
+  const userId = parseUuidParam(c.req.param('userId'), 'userId');
+  const userRows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      createdAt: users.createdAt
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  const profile = userRows[0];
+  if (!profile) {
+    throw new AppError('NOT_FOUND', 404, 'Learner portfolio not found');
+  }
+
+  const [publicCertificates, showcasedLabs] = await Promise.all([
+    db
+      .select({
+        id: certificates.id,
+        certificateCode: certificates.certificateCode,
+        courseTitle: certificates.courseTitle,
+        courseSlug: courses.slug,
+        category: courses.category,
+        level: courses.level,
+        completedChapters: certificates.completedChapters,
+        averageQuizScore: certificates.averageQuizScore,
+        completedLabs: certificates.completedLabs,
+        issuedAt: certificates.issuedAt
+      })
+      .from(certificates)
+      .innerJoin(courses, eq(certificates.courseId, courses.id))
+      .where(and(eq(certificates.userId, userId), eq(certificates.isPublic, true)))
+      .orderBy(desc(certificates.issuedAt)),
+    db
+      .select({
+        id: labSubmissions.id,
+        labTitle: courseLabs.title,
+        labSummary: courseLabs.summary,
+        courseSlug: courses.slug,
+        courseTitle: courses.title,
+        courseCategory: courses.category,
+        courseLevel: courses.level,
+        repoUrl: labSubmissions.repoUrl,
+        liveUrl: labSubmissions.liveUrl,
+        reviewedAt: labSubmissions.reviewedAt
+      })
+      .from(labSubmissions)
+      .innerJoin(courseLabs, eq(labSubmissions.labId, courseLabs.id))
+      .innerJoin(courses, eq(courseLabs.courseId, courses.id))
+      .where(
+        and(
+          eq(labSubmissions.userId, userId),
+          eq(labSubmissions.status, 'PASSED'),
+          eq(labSubmissions.isShowcased, true),
+          eq(courses.status, 'PUBLISHED')
+        )
+      )
+      .orderBy(desc(labSubmissions.reviewedAt))
+  ]);
+
+  return c.json({
+    profile: {
+      id: profile.id,
+      name: profile.name,
+      memberSince: profile.createdAt.toISOString()
+    },
+    certificates: publicCertificates,
+    showcasedLabs
+  });
 });
 
 certificateRoutes.post('/claim', requireAuth, async (c) => {

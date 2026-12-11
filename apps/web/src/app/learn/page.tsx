@@ -1,8 +1,9 @@
-import { Badge, Button, Card } from '@tool-school/ui';
-import { ArrowRight, Award, BookOpen, Download } from 'lucide-react';
+import { Badge, Button, Card, Progress } from '@tool-school/ui';
+import { ArrowRight, Award, CheckCircle2, Clock, Download, ExternalLink, Wrench } from 'lucide-react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { CertificateVisibilityToggle } from '@/components/certificate-visibility-toggle';
+import { CopyLinkButton } from '@/components/copy-link-button';
 import { ReferralShareCard } from '@/components/referral-share-card';
 import { apiAuthServerFetch, getServerSession } from '@/lib/api-server';
 import type { BillingOverviewResponse, CertificateRecord } from '@/lib/api-types';
@@ -11,7 +12,7 @@ import { formatCourseLevel } from '@/lib/format';
 export default async function MyLearningPage() {
   const user = await getServerSession();
   if (!user) {
-    redirect('/courses');
+    redirect('/login?next=/learn');
   }
 
   const [overview, certPayload] = await Promise.all([
@@ -35,9 +36,18 @@ export default async function MyLearningPage() {
             Pick up your enrolled playbooks, finish hands-on labs, and share your verified certificates.
           </p>
         </div>
-        <Button variant="outline" size="sm" asChild>
-          <Link href="/courses">Browse Catalog</Link>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <CopyLinkButton path={`/u/${user.id}`} label="Copy Portfolio Link" />
+          <Button variant="outline" size="sm" asChild>
+            <Link href={`/u/${user.id}`}>
+              Public Portfolio
+              <ExternalLink className="h-3.5 w-3.5" />
+            </Link>
+          </Button>
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/courses">Browse Catalog</Link>
+          </Button>
+        </div>
       </div>
 
       {ownedCourses.length === 0 ? (
@@ -54,31 +64,110 @@ export default async function MyLearningPage() {
         </Card>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {ownedCourses.map((course) => (
-            <Card key={course.enrollmentId} className="flex flex-col justify-between p-5">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="neutral">{course.category}</Badge>
-                  <Badge variant="accent">{formatCourseLevel(course.level)}</Badge>
+          {ownedCourses.map((course) => {
+            const totalChapters = course.totalChapters ?? 0;
+            const completedChapters = course.completedChapters ?? 0;
+            const percent =
+              totalChapters > 0 ? Math.round((completedChapters / totalChapters) * 100) : 0;
+            const totalLabs = course.totalLabs ?? 0;
+            const passedLabs = course.passedLabs ?? 0;
+            const pendingLabs = course.pendingReviewLabs ?? 0;
+            const revisionLabs = course.needsRevisionLabs ?? 0;
+            const chaptersDone = totalChapters > 0 && completedChapters >= totalChapters;
+            const labsDone = passedLabs >= totalLabs;
+
+            const continueHref =
+              chaptersDone && !labsDone && totalLabs > 0 && course.nextChapterSlug
+                ? `/learn/${course.courseSlug}/${course.nextChapterSlug}?view=labs`
+                : `/learn/${course.courseSlug}`;
+
+            const ctaLabel = course.certificateCode
+              ? 'Review Course'
+              : chaptersDone && !labsDone && totalLabs > 0
+                ? 'Open Labs'
+                : completedChapters > 0
+                  ? 'Resume'
+                  : 'Start';
+
+            return (
+              <Card key={course.enrollmentId} className="flex flex-col justify-between p-5">
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="neutral">{course.category}</Badge>
+                    <Badge variant="accent">{formatCourseLevel(course.level)}</Badge>
+                    {course.certificateCode && (
+                      <Badge variant="success">
+                        <Award className="h-3 w-3" />
+                        Certified
+                      </Badge>
+                    )}
+                  </div>
+                  <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+                    {course.courseTitle}
+                  </h2>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-zinc-500">
+                      <span>
+                        {completedChapters}/{totalChapters} chapters
+                      </span>
+                      <span className="font-mono">{percent}%</span>
+                    </div>
+                    <Progress value={percent} />
+                  </div>
+
+                  {totalLabs > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      {labsDone ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          {passedLabs}/{totalLabs} labs creator-verified
+                        </span>
+                      ) : revisionLabs > 0 ? (
+                        <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
+                          <Wrench className="h-3.5 w-3.5" />
+                          {revisionLabs} lab revision requested
+                        </span>
+                      ) : pendingLabs > 0 ? (
+                        <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
+                          <Clock className="h-3.5 w-3.5" />
+                          {pendingLabs} lab pending review
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-zinc-500">
+                          <Wrench className="h-3.5 w-3.5" />
+                          {passedLabs}/{totalLabs} hands-on labs passed
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <h2 className="mt-3 text-base font-semibold text-zinc-900 dark:text-zinc-50">
-                  {course.courseTitle}
-                </h2>
-              </div>
-              <div className="mt-5 flex items-center justify-between border-t border-zinc-100 pt-3 dark:border-zinc-800">
-                <span className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
-                  <BookOpen className="h-3.5 w-3.5" />
-                  Enrolled
-                </span>
-                <Button size="sm" asChild>
-                  <Link href={`/learn/${course.courseSlug}`}>
-                    Continue
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
-                </Button>
-              </div>
-            </Card>
-          ))}
+
+                <div className="mt-5 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
+                  {course.certificateCode ? (
+                    <Link
+                      href={`/certificates/${course.certificateCode}`}
+                      className="text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                    >
+                      View Certificate
+                    </Link>
+                  ) : chaptersDone && labsDone ? (
+                    <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                      Ready to claim certificate
+                    </span>
+                  ) : (
+                    <span className="text-xs text-zinc-500">In progress</span>
+                  )}
+                  <Button size="sm" asChild>
+                    <Link href={continueHref}>
+                      {ctaLabel}
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
         </div>
       )}
 

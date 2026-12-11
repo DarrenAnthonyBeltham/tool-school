@@ -6,6 +6,7 @@ import {
   creatorPayoutLedger,
   enrollments,
   labSubmissions,
+  orders,
   users
 } from '@tool-school/db';
 import {
@@ -214,6 +215,82 @@ studioRoutes.get('/courses', async (c) => {
     .orderBy(desc(courses.updatedAt));
 
   return c.json({ items });
+});
+
+studioRoutes.get('/pending-labs', async (c) => {
+  const user = getAuthenticatedUser(c);
+  const ownedCourses = await db
+    .select({ id: courses.id })
+    .from(courses)
+    .where(user.role === 'ADMIN' ? undefined : eq(courses.creatorId, user.id));
+
+  const courseIds = ownedCourses.map((item) => item.id);
+  if (courseIds.length === 0) {
+    return c.json({ items: [] });
+  }
+
+  const rows = await db
+    .select({
+      id: labSubmissions.id,
+      labId: labSubmissions.labId,
+      labTitle: courseLabs.title,
+      courseId: courses.id,
+      courseSlug: courses.slug,
+      courseTitle: courses.title,
+      studentName: users.name,
+      studentEmail: users.email,
+      repoUrl: labSubmissions.repoUrl,
+      liveUrl: labSubmissions.liveUrl,
+      notes: labSubmissions.notes,
+      submittedAt: labSubmissions.submittedAt
+    })
+    .from(labSubmissions)
+    .innerJoin(courseLabs, eq(labSubmissions.labId, courseLabs.id))
+    .innerJoin(courses, eq(courseLabs.courseId, courses.id))
+    .innerJoin(users, eq(labSubmissions.userId, users.id))
+    .where(and(inArray(courses.id, courseIds), eq(labSubmissions.status, 'SUBMITTED')))
+    .orderBy(asc(labSubmissions.submittedAt))
+    .limit(50);
+
+  const nowMs = Date.now();
+  return c.json({
+    items: rows.map((row) => {
+      const hoursElapsed = Math.round(
+        (nowMs - new Date(row.submittedAt).getTime()) / (60 * 60 * 1000)
+      );
+      return {
+        ...row,
+        hoursElapsed,
+        isOverdue: hoursElapsed >= 48
+      };
+    })
+  });
+});
+
+studioRoutes.get('/payouts', async (c) => {
+  const user = getAuthenticatedUser(c);
+
+  const rows = await db
+    .select({
+      id: creatorPayoutLedger.id,
+      orderId: creatorPayoutLedger.orderId,
+      courseTitle: courses.title,
+      courseSlug: courses.slug,
+      grossIdr: creatorPayoutLedger.grossIdr,
+      platformFeeIdr: creatorPayoutLedger.platformFeeIdr,
+      netIdr: creatorPayoutLedger.netIdr,
+      orderStatus: orders.status,
+      promoCode: orders.promoCode,
+      createdAt: creatorPayoutLedger.createdAt
+    })
+    .from(creatorPayoutLedger)
+    .innerJoin(orders, eq(creatorPayoutLedger.orderId, orders.id))
+    .leftJoin(courses, eq(orders.courseId, courses.id))
+    .where(user.role === 'ADMIN' ? undefined : eq(creatorPayoutLedger.creatorId, user.id))
+    .orderBy(desc(creatorPayoutLedger.createdAt))
+    .limit(100);
+
+  return c.json({ items: rows });
 });
 
 studioRoutes.post('/courses', async (c) => {

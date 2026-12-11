@@ -36,6 +36,7 @@ export interface VerifiedWebhookEvent {
   orderId: string;
   providerRef: string;
   outcome: VerifiedPaymentOutcome;
+  grossAmountIdr?: number;
   rawPayload: Record<string, unknown>;
 }
 

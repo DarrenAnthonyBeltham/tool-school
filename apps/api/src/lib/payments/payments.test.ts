@@ -58,6 +58,7 @@ describe('Midtrans SHA-512 HMAC verification', () => {
     expect(verified.outcome).toBe('PAID');
     expect(verified.eventId).toBe('midtrans:tx-mid-001:settlement');
     expect(verified.orderId).toBe(orderId);
+    expect(verified.grossAmountIdr).toBe(249000);
   });
 
   it('rejects tampered payloads with HTTP 401 PAYMENT_SIGNATURE_INVALID', () => {
@@ -105,6 +106,7 @@ describe('Stripe HMAC-SHA256 verification', () => {
         object: {
           id: 'cs_test_001',
           payment_status: 'paid',
+          amount_total: 14900000,
           metadata: {
             orderId
           }
@@ -119,6 +121,7 @@ describe('Stripe HMAC-SHA256 verification', () => {
     expect(verified.outcome).toBe('PAID');
     expect(verified.eventId).toBe('stripe:evt_test_001');
     expect(verified.orderId).toBe(orderId);
+    expect(verified.grossAmountIdr).toBe(149000);
   });
 
   it('rejects expired timestamps and wrong signatures', () => {

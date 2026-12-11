@@ -12,6 +12,7 @@ import {
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { cache } from 'react';
 import { CourseAccessCta } from '@/components/course-access-cta';
 import { CourseReviewsSection } from '@/components/course-reviews-section';
 import { apiPublicServerFetch } from '@/lib/api-server';
@@ -27,16 +28,20 @@ function serializeJsonLd(value: unknown): string {
     .replace(/\u2029/g, '\\u2029');
 }
 
+const getCourseDetailCached = cache(async (slug: string) =>
+  apiPublicServerFetch<CourseDetailResponse>(`/api/courses/${slug}`, {
+    revalidate: 300,
+    tags: ['courses', `course:${slug}`]
+  })
+);
+
 export async function generateMetadata({
   params
 }: {
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const data = await apiPublicServerFetch<CourseDetailResponse>(`/api/courses/${slug}`, {
-    revalidate: 300,
-    tags: ['courses', `course:${slug}`]
-  });
+  const data = await getCourseDetailCached(slug);
 
   if (!data) {
     return { title: 'Course Not Found' };
@@ -67,10 +72,7 @@ export default async function CourseDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const data = await apiPublicServerFetch<CourseDetailResponse>(`/api/courses/${slug}`, {
-    revalidate: 300,
-    tags: ['courses', `course:${slug}`]
-  });
+  const data = await getCourseDetailCached(slug);
 
   if (!data) {
     notFound();

@@ -22,13 +22,27 @@ export default async function LearnCourseRedirectPage({
     notFound();
   }
 
+  const firstIncompleteChapter = workspace.chapters.find(
+    (item) => item.canRead && !item.isCompleted
+  );
+  const allChaptersComplete =
+    workspace.chapters.length > 0 &&
+    workspace.chapters.every((item) => item.isCompleted);
+  const hasIncompleteLabs =
+    (workspace.labs?.length ?? 0) > 0 &&
+    (workspace.labs ?? []).some((lab) => lab.submission?.status !== 'PASSED');
+
   const targetChapter =
     (query.chapter
       ? workspace.chapters.find((item) => item.slug === query.chapter)
-      : undefined) ?? workspace.chapters[0];
+      : undefined) ??
+    firstIncompleteChapter ??
+    workspace.chapters[0];
 
   if (targetChapter) {
-    redirect(`/learn/${workspace.course.slug}/${targetChapter.slug}`);
+    const viewSuffix =
+      !query.chapter && allChaptersComplete && hasIncompleteLabs ? '?view=labs' : '';
+    redirect(`/learn/${workspace.course.slug}/${targetChapter.slug}${viewSuffix}`);
   }
 
   return (

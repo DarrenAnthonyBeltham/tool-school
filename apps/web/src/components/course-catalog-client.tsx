@@ -5,7 +5,7 @@ import { Button, Input } from '@tool-school/ui';
 import { ArrowLeft, ArrowRight, BookOpen, RotateCcw, Search, Sparkles, Star, Wrench } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, useTransition, type FormEvent } from 'react';
 import type { PublicCourseSummary } from '@/lib/api-types';
 import { formatCourseLevel, formatIdr } from '@/lib/format';
 
@@ -34,6 +34,7 @@ export function CourseCatalogClient({
   initialLevel?: string;
 }) {
   const router = useRouter();
+  const [isPending, startTransition] = useTransition();
   const [query, setQuery] = useState(initialQuery);
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [selectedLevel, setSelectedLevel] = useState(initialLevel);
@@ -70,7 +71,9 @@ export function CourseCatalogClient({
     }
 
     const qs = params.toString();
-    router.replace(qs ? `/courses?${qs}` : '/courses', { scroll: false });
+    startTransition(() => {
+      router.replace(qs ? `/courses?${qs}` : '/courses', { scroll: false });
+    });
   }
 
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
@@ -82,7 +85,9 @@ export function CourseCatalogClient({
     setQuery('');
     setSelectedCategory('');
     setSelectedLevel('');
-    router.replace('/courses', { scroll: false });
+    startTransition(() => {
+      router.replace('/courses', { scroll: false });
+    });
   }
 
   const availableCategories = Array.from(
@@ -210,7 +215,12 @@ export function CourseCatalogClient({
         </div>
       ) : (
         <>
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div
+            aria-busy={isPending}
+            className={`grid gap-5 transition-opacity sm:grid-cols-2 lg:grid-cols-3 ${
+              isPending ? 'opacity-60' : 'opacity-100'
+            }`}
+          >
             {courses.map((course) => (
               <Link
                 key={course.id}

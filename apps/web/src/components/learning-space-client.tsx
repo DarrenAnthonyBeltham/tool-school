@@ -2,6 +2,8 @@
 
 import { Badge, Button, Progress } from '@tool-school/ui';
 import {
+  ArrowLeft,
+  ArrowRight,
   Award,
   BookOpen,
   CheckCircle2,
@@ -11,10 +13,11 @@ import {
   Lock,
   PanelLeft,
   Sparkles,
-  Wrench
+  Wrench,
+  X
 } from 'lucide-react';
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { trackAnalyticsEvent } from '@/lib/analytics';
 import { apiClientFetch, ClientApiError } from '@/lib/api-client';
 import type {
@@ -27,6 +30,7 @@ import type {
 import { formatIdr } from '@/lib/format';
 import { AiTutorDrawer } from './ai-tutor-drawer';
 import { AutoQuizDialog } from './auto-quiz-dialog';
+import { ChapterDiscussionSection } from './chapter-discussion-section';
 import { ChapterSummaryDialog } from './chapter-summary-dialog';
 import { CourseLabsPanel } from './course-labs-panel';
 import { MarkdownRenderer } from './markdown-renderer';
@@ -34,10 +38,12 @@ import { MarkdownRenderer } from './markdown-renderer';
 export function LearningSpaceClient({
   workspace,
   initialChapterSlug,
+  initialView = 'chapters',
   isAuthenticated
 }: {
   workspace: LearnWorkspaceResponse;
   initialChapterSlug?: string;
+  initialView?: 'chapters' | 'labs';
   isAuthenticated: boolean;
 }) {
   const readerTopRef = useRef<HTMLDivElement | null>(null);
@@ -46,7 +52,9 @@ export function LearningSpaceClient({
   const [certificate, setCertificate] = useState<CertificateSummary | null>(
     workspace.certificate ?? null
   );
-  const [activeView, setActiveView] = useState<'chapters' | 'labs'>('chapters');
+  const [activeView, setActiveView] = useState<'chapters' | 'labs'>(
+    initialView === 'labs' && (workspace.labs?.length ?? 0) > 0 ? 'labs' : 'chapters'
+  );
   const [claimingCert, setClaimingCert] = useState(false);
   const [claimIsPublic, setClaimIsPublic] = useState(true);
 
@@ -56,13 +64,26 @@ export function LearningSpaceClient({
   const [activeChapterId, setActiveChapterId] = useState<string | null>(
     initialSelected?.id ?? null
   );
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [isTutorOpen, setIsTutorOpen] = useState(true);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isTutorOpen, setIsTutorOpen] = useState(false);
   const [highlightedChapterId, setHighlightedChapterId] = useState<string | null>(null);
   const [isUpdatingProgress, setIsUpdatingProgress] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const activeChapter = chapters.find((item) => item.id === activeChapterId) ?? null;
+  useEffect(() => {
+    if (window.innerWidth >= 1024) {
+      setIsSidebarOpen(true);
+      setIsTutorOpen(true);
+    }
+  }, []);
+
+  const activeChapterIndex = chapters.findIndex((item) => item.id === activeChapterId);
+  const activeChapter = activeChapterIndex >= 0 ? (chapters[activeChapterIndex] ?? null) : null;
+  const previousChapter = activeChapterIndex > 0 ? (chapters[activeChapterIndex - 1] ?? null) : null;
+  const nextChapter =
+    activeChapterIndex >= 0 && activeChapterIndex < chapters.length - 1
+      ? (chapters[activeChapterIndex + 1] ?? null)
+      : null;
   const completedCount = chapters.filter((item) => item.isCompleted).length;
   const progressPercent =
     chapters.length === 0 ? 0 : Math.round((completedCount / chapters.length) * 100);
@@ -78,6 +99,9 @@ export function LearningSpaceClient({
   function selectChapter(chapter: LearnChapterItem) {
     setActiveView('chapters');
     setActiveChapterId(chapter.id);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setIsSidebarOpen(false);
+    }
     const nextUrl = `/learn/${workspace.course.slug}/${chapter.slug}`;
     if (typeof window !== 'undefined' && window.location.pathname !== nextUrl) {
       window.history.replaceState(null, '', nextUrl);
@@ -287,9 +311,27 @@ export function LearningSpaceClient({
         </div>
       </div>
 
-      <div className="flex flex-1">
+      <div className="relative flex flex-1">
         {isSidebarOpen && (
-          <aside className="w-72 shrink-0 border-r border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+          <>
+            <div
+              onClick={() => setIsSidebarOpen(false)}
+              className="fixed inset-0 top-14 z-20 bg-black/40 lg:hidden"
+            />
+            <aside className="fixed inset-y-14 left-0 z-30 w-72 shrink-0 overflow-y-auto border-r border-zinc-200 bg-white p-4 shadow-xl lg:static lg:z-auto lg:shadow-none dark:border-zinc-800 dark:bg-zinc-950">
+              <div className="mb-3 flex items-center justify-between lg:hidden">
+                <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                  Course Outline
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close sidebar"
+                  onClick={() => setIsSidebarOpen(false)}
+                  className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             <div className="mb-4">
               <div className="mb-1.5 flex items-center justify-between text-xs text-zinc-500">
                 <span>Course Progress</span>
@@ -421,7 +463,12 @@ export function LearningSpaceClient({
                 </p>
                 <button
                   type="button"
-                  onClick={() => setActiveView('labs')}
+                  onClick={() => {
+                    setActiveView('labs');
+                    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                      setIsSidebarOpen(false);
+                    }
+                  }}
                   className={`flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${
                     activeView === 'labs'
                       ? 'bg-indigo-50 text-indigo-900 dark:bg-indigo-500/15 dark:text-indigo-200'
@@ -438,7 +485,8 @@ export function LearningSpaceClient({
                 </button>
               </div>
             )}
-          </aside>
+            </aside>
+          </>
         )}
 
         <div ref={readerTopRef} className="flex-1 overflow-y-auto px-6 py-10 sm:px-10">
@@ -543,6 +591,58 @@ export function LearningSpaceClient({
               </div>
 
               <MarkdownRenderer content={activeChapter.contentMd ?? ''} />
+
+              <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-6 dark:border-zinc-800">
+                {previousChapter ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      selectChapter(previousChapter);
+                      readerTopRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    Prev: {previousChapter.title}
+                  </Button>
+                ) : (
+                  <span />
+                )}
+
+                {nextChapter ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      selectChapter(nextChapter);
+                      readerTopRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  >
+                    Next: {nextChapter.title}
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                ) : labs.length > 0 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setActiveView('labs');
+                      readerTopRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  >
+                    <Wrench className="h-3.5 w-3.5" />
+                    Continue to Hands-On Labs
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                ) : null}
+              </div>
+
+              <ChapterDiscussionSection
+                courseSlug={workspace.course.slug}
+                chapterId={activeChapter.id}
+                isAuthenticated={isAuthenticated}
+              />
             </div>
           )}
         </div>
@@ -557,6 +657,7 @@ export function LearningSpaceClient({
             isAuthenticated={isAuthenticated}
             hasActiveEnrollment={workspace.hasActiveEnrollment}
             onSelectChapterByPosition={handleSelectChapterByPosition}
+            onClose={() => setIsTutorOpen(false)}
           />
         )}
       </div>

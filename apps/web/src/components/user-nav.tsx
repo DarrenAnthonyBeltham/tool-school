@@ -47,9 +47,12 @@ export function UserNav({ user }: { user: SessionUser | null }) {
         </Button>
       )}
       <div className="hidden items-center gap-2 sm:flex">
-        <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+        <Link
+          href="/account"
+          className="text-sm font-medium text-zinc-800 transition-colors hover:text-indigo-600 dark:text-zinc-200 dark:hover:text-indigo-400"
+        >
           {user.name}
-        </span>
+        </Link>
         {user.planTier !== 'FREE' && (
           <Link href="/billing">
             <Badge variant={user.planTier === 'MAX' ? 'success' : 'accent'}>

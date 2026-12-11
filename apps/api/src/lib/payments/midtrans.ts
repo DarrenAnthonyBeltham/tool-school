@@ -157,6 +157,11 @@ export class MidtransPaymentProvider implements PaymentProvider {
       );
     }
 
+    const parsedGrossAmount = Number(payload.gross_amount);
+    if (!Number.isFinite(parsedGrossAmount) || parsedGrossAmount < 0) {
+      throw new AppError('VALIDATION_ERROR', 400, 'Invalid Midtrans gross_amount value');
+    }
+
     const eventId = payload.transaction_id
       ? `midtrans:${payload.transaction_id}:${payload.transaction_status}`
       : `midtrans:${payload.order_id}:${payload.transaction_status}`;
@@ -168,6 +173,7 @@ export class MidtransPaymentProvider implements PaymentProvider {
       orderId: payload.order_id,
       providerRef: payload.transaction_id ?? payload.order_id,
       outcome: mapMidtransOutcome(payload.transaction_status, payload.fraud_status),
+      grossAmountIdr: parsedGrossAmount,
       rawPayload: parsedJson as Record<string, unknown>
     };
   }

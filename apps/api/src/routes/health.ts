@@ -1,9 +1,13 @@
-import { sql } from 'drizzle-orm';
+import { users } from '@tool-school/db';
+import { AppError, updateAccountProfileSchema } from '@tool-school/shared';
+import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../env';
+import { isGoogleOAuthEnabled } from '../lib/auth';
 import { db } from '../lib/db';
 import { checkWorkerHeartbeat } from '../lib/queue';
 import { redis } from '../lib/redis';
+import { parseJsonBody } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
 import type { AppBindings } from '../types';
 
@@ -59,7 +63,39 @@ healthRoutes.get('/health/ready', async (c) => {
   );
 });
 
+healthRoutes.get('/api/auth-config', (c) => {
+  return c.json({
+    googleEnabled: isGoogleOAuthEnabled
+  });
+});
+
 healthRoutes.get('/api/me', requireAuth, (c) => {
   const user = getAuthenticatedUser(c);
   return c.json({ user });
+});
+
+healthRoutes.patch('/api/me', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  const body = await parseJsonBody(c, updateAccountProfileSchema);
+
+  const updated = await db
+    .update(users)
+    .set({
+      name: body.name,
+      updatedAt: new Date()
+    })
+    .where(eq(users.id, user.id))
+    .returning({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      role: users.role,
+      planTier: users.planTier
+    });
+
+  if (!updated[0]) {
+    throw new AppError('NOT_FOUND', 404, 'User not found');
+  }
+
+  return c.json({ user: updated[0] });
 });

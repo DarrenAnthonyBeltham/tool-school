@@ -4,20 +4,24 @@ import {
   courseReviews,
   courses,
   labSubmissions,
+  promoCodes,
   users
 } from '@tool-school/db';
 import {
   AppError,
+  createPromoCodeSchema,
   moderateCourseReviewSchema,
-  reviewLabSubmissionSchema
+  reviewLabSubmissionSchema,
+  togglePromoCodeSchema,
+  updateUserRoleSchema
 } from '@tool-school/shared';
-import { and, desc, eq, gte, isNotNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, isNotNull, lt, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../env';
 import { db } from '../lib/db';
 import { enqueueLifecycleNotification } from '../lib/notifications';
 import { parseJsonBody, parseUuidParam } from '../lib/validation';
-import { requireRole } from '../middleware/auth';
+import { getAuthenticatedUser, requireRole } from '../middleware/auth';
 import type { AppBindings } from '../types';
 
 export const adminRoutes = new Hono<AppBindings>();
@@ -236,4 +240,112 @@ adminRoutes.get('/analytics/funnel', async (c) => {
     since: since.toISOString(),
     events: counts
   });
+});
+
+adminRoutes.get('/users', async (c) => {
+  const q = c.req.query('q')?.trim();
+  const limitRaw = Number.parseInt(c.req.query('limit') ?? '30', 10);
+  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 100) : 30;
+
+  const whereClause = q
+    ? or(
+        ilike(users.name, `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`),
+        ilike(users.email, `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`)
+      )
+    : undefined;
+
+  const items = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      role: users.role,
+      planTier: users.planTier,
+      createdAt: users.createdAt
+    })
+    .from(users)
+    .where(whereClause)
+    .orderBy(desc(users.createdAt))
+    .limit(limit);
+
+  return c.json({ items });
+});
+
+adminRoutes.patch('/users/:userId/role', async (c) => {
+  const actor = getAuthenticatedUser(c);
+  const userId = parseUuidParam(c.req.param('userId'), 'userId');
+  const body = await parseJsonBody(c, updateUserRoleSchema);
+
+  if (actor.id === userId && body.role !== 'ADMIN') {
+    throw new AppError('CONFLICT', 409, 'You cannot remove your own ADMIN role');
+  }
+
+  const updated = await db
+    .update(users)
+    .set({ role: body.role, updatedAt: new Date() })
+    .where(eq(users.id, userId))
+    .returning({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      role: users.role,
+      planTier: users.planTier
+    });
+
+  if (!updated[0]) {
+    throw new AppError('NOT_FOUND', 404, 'User not found');
+  }
+
+  return c.json({ user: updated[0] });
+});
+
+adminRoutes.get('/promos', async (c) => {
+  const items = await db
+    .select()
+    .from(promoCodes)
+    .orderBy(desc(promoCodes.createdAt))
+    .limit(100);
+
+  return c.json({ items });
+});
+
+adminRoutes.post('/promos', async (c) => {
+  const body = await parseJsonBody(c, createPromoCodeSchema);
+
+  const inserted = await db
+    .insert(promoCodes)
+    .values({
+      code: body.code,
+      discountType: body.discountType,
+      discountValue: body.discountValue,
+      maxUses: body.maxUses ?? null,
+      minAmountIdr: body.minAmountIdr,
+      expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
+      isActive: true
+    })
+    .onConflictDoNothing({ target: promoCodes.code })
+    .returning();
+
+  if (!inserted[0]) {
+    throw new AppError('CONFLICT', 409, `Promo code ${body.code} already exists`);
+  }
+
+  return c.json({ promo: inserted[0] }, 201);
+});
+
+adminRoutes.patch('/promos/:promoId', async (c) => {
+  const promoId = parseUuidParam(c.req.param('promoId'), 'promoId');
+  const body = await parseJsonBody(c, togglePromoCodeSchema);
+
+  const updated = await db
+    .update(promoCodes)
+    .set({ isActive: body.isActive })
+    .where(eq(promoCodes.id, promoId))
+    .returning();
+
+  if (!updated[0]) {
+    throw new AppError('NOT_FOUND', 404, 'Promo code not found');
+  }
+
+  return c.json({ promo: updated[0] });
 });

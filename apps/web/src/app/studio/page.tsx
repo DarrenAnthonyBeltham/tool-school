@@ -33,15 +33,43 @@ export default async function StudioPage() {
     );
   }
 
-  const [coursesData, analyticsData] = await Promise.all([
+  const [coursesData, analyticsData, pendingLabsData, payoutsData] = await Promise.all([
     apiAuthServerFetch<{ items: StudioCourseRecord[] }>('/api/studio/courses'),
-    apiAuthServerFetch<StudioAnalyticsResponse>('/api/studio/analytics')
+    apiAuthServerFetch<StudioAnalyticsResponse>('/api/studio/analytics'),
+    apiAuthServerFetch<{
+      items: Array<{
+        id: string;
+        labTitle: string;
+        courseId: string;
+        courseTitle: string;
+        studentName: string;
+        repoUrl: string;
+        submittedAt: string;
+        hoursElapsed: number;
+        isOverdue: boolean;
+      }>;
+    }>('/api/studio/pending-labs').catch(() => null),
+    apiAuthServerFetch<{
+      items: Array<{
+        id: string;
+        orderId: string;
+        courseTitle: string | null;
+        grossIdr: number;
+        platformFeeIdr: number;
+        netIdr: number;
+        orderStatus: string;
+        promoCode: string | null;
+        createdAt: string;
+      }>;
+    }>('/api/studio/payouts').catch(() => null)
   ]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
       <StudioDashboardClient
         initialCourses={coursesData?.items ?? []}
+        initialPendingLabs={pendingLabsData?.items ?? []}
+        initialPayouts={payoutsData?.items ?? []}
         analytics={
           analyticsData ?? {
             summary: {

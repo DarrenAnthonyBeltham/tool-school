@@ -1,5 +1,17 @@
 import { randomBytes } from 'node:crypto';
-import { aiUsageLogs, courses, enrollments, orders, users } from '@tool-school/db';
+import {
+  aiUsageLogs,
+  certificates,
+  chapterProgress,
+  chapters,
+  courseLabs,
+  courses,
+  enrollments,
+  labSubmissions,
+  orders,
+  promoCodes,
+  users
+} from '@tool-school/db';
 import {
   AppError,
   calculateOrderFees,
@@ -10,7 +22,7 @@ import {
   isSubscriptionOrderType,
   resolvePlanTierFromOrder
 } from '@tool-school/shared';
-import { and, desc, eq, gte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../env';
 import { db } from '../lib/db';
@@ -84,6 +96,8 @@ billingRoutes.get('/overview', requireAuth, async (c) => {
         targetPlanTier: orders.targetPlanTier,
         billingCycle: orders.billingCycle,
         amountIdr: orders.amountIdr,
+        discountIdr: orders.discountIdr,
+        promoCode: orders.promoCode,
         platformFeeIdr: orders.platformFeeIdr,
         creatorNetIdr: orders.creatorNetIdr,
         status: orders.status,
@@ -122,6 +136,100 @@ billingRoutes.get('/overview', requireAuth, async (c) => {
     completionTokens: 0
   };
 
+  const ownedCourseIds = ownedCourses.map((item) => item.courseId);
+
+  const [courseChapterRows, progressRows, labRows, submissionRows, certRows] =
+    ownedCourseIds.length > 0
+      ? await Promise.all([
+          db
+            .select({
+              id: chapters.id,
+              courseId: chapters.courseId,
+              slug: chapters.slug,
+              position: chapters.position
+            })
+            .from(chapters)
+            .where(inArray(chapters.courseId, ownedCourseIds))
+            .orderBy(asc(chapters.position)),
+          db
+            .select({
+              chapterId: chapterProgress.chapterId,
+              isCompleted: chapterProgress.isCompleted
+            })
+            .from(chapterProgress)
+            .where(eq(chapterProgress.userId, user.id)),
+          db
+            .select({
+              id: courseLabs.id,
+              courseId: courseLabs.courseId
+            })
+            .from(courseLabs)
+            .where(inArray(courseLabs.courseId, ownedCourseIds)),
+          db
+            .select({
+              labId: labSubmissions.labId,
+              status: labSubmissions.status
+            })
+            .from(labSubmissions)
+            .where(eq(labSubmissions.userId, user.id)),
+          db
+            .select({
+              courseId: certificates.courseId,
+              certificateCode: certificates.certificateCode
+            })
+            .from(certificates)
+            .where(
+              and(
+                eq(certificates.userId, user.id),
+                inArray(certificates.courseId, ownedCourseIds)
+              )
+            )
+        ])
+      : [[], [], [], [], []];
+
+  const completedChapterIds = new Set(
+    progressRows.filter((row) => row.isCompleted).map((row) => row.chapterId)
+  );
+  const submissionStatusByLabId = new Map(
+    submissionRows.map((row) => [row.labId, row.status])
+  );
+  const certByCourseId = new Map(
+    certRows.map((row) => [row.courseId, row.certificateCode])
+  );
+
+  const enrichedOwnedCourses = ownedCourses.map((course) => {
+    const chList = courseChapterRows.filter((row) => row.courseId === course.courseId);
+    const completedChapters = chList.filter((row) => completedChapterIds.has(row.id)).length;
+    const firstIncomplete = chList.find((row) => !completedChapterIds.has(row.id));
+
+    const courseLabList = labRows.filter((row) => row.courseId === course.courseId);
+    let passedLabs = 0;
+    let pendingReviewLabs = 0;
+    let needsRevisionLabs = 0;
+    for (const lab of courseLabList) {
+      const status = submissionStatusByLabId.get(lab.id);
+      if (status === 'PASSED') {
+        passedLabs += 1;
+      } else if (status === 'SUBMITTED') {
+        pendingReviewLabs += 1;
+      } else if (status === 'NEEDS_REVISION') {
+        needsRevisionLabs += 1;
+      }
+    }
+
+    return {
+      ...course,
+      totalChapters: chList.length,
+      completedChapters,
+      totalLabs: courseLabList.length,
+      passedLabs,
+      pendingReviewLabs,
+      needsRevisionLabs,
+      certificateCode: certByCourseId.get(course.courseId) ?? null,
+      nextChapterSlug: firstIncomplete?.slug ?? chList[0]?.slug ?? null
+    };
+  });
+
   return c.json({
     subscription: {
       planTier,
@@ -142,7 +250,7 @@ billingRoutes.get('/overview', requireAuth, async (c) => {
       totalTokensUsed: usage.promptTokens + usage.completionTokens,
       resetsAt: nextReset.toISOString()
     },
-    ownedCourses,
+    ownedCourses: enrichedOwnedCourses,
     orders: orderHistory
   });
 });
@@ -676,4 +784,139 @@ billingRoutes.post('/orders/:orderId/verify', requireAuth, async (c) => {
     courseSlug: record.courseSlug,
     courseTitle: record.courseTitle
   });
+});
+
+billingRoutes.post('/orders/:orderId/retry', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  const orderId = parseUuidParam(c.req.param('orderId'), 'orderId');
+
+  const rows = await db
+    .select({
+      order: orders,
+      courseTitle: courses.title
+    })
+    .from(orders)
+    .leftJoin(courses, eq(orders.courseId, courses.id))
+    .where(and(eq(orders.id, orderId), eq(orders.userId, user.id)))
+    .limit(1);
+
+  const record = rows[0];
+  if (!record) {
+    throw new AppError('NOT_FOUND', 404, 'Order not found');
+  }
+
+  if (record.order.status !== 'PENDING') {
+    throw new AppError('CONFLICT', 409, 'Only pending orders can be resumed');
+  }
+
+  const provider = getPaymentProvider();
+  const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
+  const itemName =
+    record.courseTitle ??
+    formatSubscriptionOrderLabel(
+      record.order.orderType,
+      record.order.targetPlanTier,
+      record.order.billingCycle
+    );
+
+  const freshOrder = await db.transaction(async (tx) => {
+    const expired = await tx
+      .update(orders)
+      .set({ status: 'EXPIRED' })
+      .where(and(eq(orders.id, record.order.id), eq(orders.status, 'PENDING')))
+      .returning({ id: orders.id });
+
+    if (!expired[0]) {
+      throw new AppError('CONFLICT', 409, 'Order is no longer pending');
+    }
+
+    const inserted = await tx
+      .insert(orders)
+      .values({
+        userId: user.id,
+        courseId: record.order.courseId,
+        orderType: record.order.orderType,
+        targetPlanTier: record.order.targetPlanTier,
+        billingCycle: record.order.billingCycle,
+        amountIdr: record.order.amountIdr,
+        discountIdr: record.order.discountIdr,
+        promoCode: record.order.promoCode,
+        platformFeeIdr: record.order.platformFeeIdr,
+        creatorNetIdr: record.order.creatorNetIdr,
+        status: 'PENDING',
+        provider: provider.name
+      })
+      .returning();
+
+    return inserted[0];
+  });
+
+  if (!freshOrder) {
+    throw new AppError('INTERNAL_ERROR', 500, 'Failed to create replacement checkout order');
+  }
+
+  const session = await provider.createCheckoutSession({
+    orderId: freshOrder.id,
+    userId: user.id,
+    userEmail: user.email,
+    userName: user.name,
+    orderType: freshOrder.orderType,
+    courseId: freshOrder.courseId,
+    targetPlanTier: freshOrder.targetPlanTier,
+    billingCycle: freshOrder.billingCycle,
+    itemName,
+    amountIdr: freshOrder.amountIdr,
+    successUrl: `${appUrl}/billing?payment=success&orderId=${freshOrder.id}`,
+    cancelUrl: `${appUrl}/billing`
+  });
+
+  await db
+    .update(orders)
+    .set({ providerRef: session.providerRef })
+    .where(eq(orders.id, freshOrder.id));
+
+  return c.json({
+    orderId: freshOrder.id,
+    checkoutUrl: session.checkoutUrl,
+    mode: session.mode
+  });
+});
+
+billingRoutes.delete('/orders/:orderId', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  const orderId = parseUuidParam(c.req.param('orderId'), 'orderId');
+
+  const cancelled = await db.transaction(async (tx) => {
+    const updated = await tx
+      .update(orders)
+      .set({ status: 'EXPIRED' })
+      .where(
+        and(
+          eq(orders.id, orderId),
+          eq(orders.userId, user.id),
+          eq(orders.status, 'PENDING')
+        )
+      )
+      .returning({ id: orders.id, promoCode: orders.promoCode });
+
+    const row = updated[0];
+    if (!row) {
+      return null;
+    }
+
+    if (row.promoCode) {
+      await tx
+        .update(promoCodes)
+        .set({ usedCount: sql`greatest(${promoCodes.usedCount} - 1, 0)` })
+        .where(eq(promoCodes.code, row.promoCode));
+    }
+
+    return row;
+  });
+
+  if (!cancelled) {
+    throw new AppError('CONFLICT', 409, 'Pending order not found or already finalized');
+  }
+
+  return c.json({ cancelled: true, orderId: cancelled.id });
 });

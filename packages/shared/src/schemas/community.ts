@@ -233,3 +233,28 @@ export const sendTestNotificationSchema = z.object({
 });
 
 export type SendTestNotificationInput = z.infer<typeof sendTestNotificationSchema>;
+
+export const createChapterDiscussionSchema = z.object({
+  body: z.string().trim().min(3).max(2000),
+  parentId: z.string().uuid().nullable().optional()
+});
+
+export type CreateChapterDiscussionInput = z.infer<typeof createChapterDiscussionSchema>;
+
+export const pinChapterDiscussionSchema = z.object({
+  isPinned: z.boolean()
+});
+
+export type PinChapterDiscussionInput = z.infer<typeof pinChapterDiscussionSchema>;
+
+export const updateUserRoleSchema = z.object({
+  role: z.enum(['STUDENT', 'CREATOR', 'ADMIN'])
+});
+
+export type UpdateUserRoleInput = z.infer<typeof updateUserRoleSchema>;
+
+export const updateAccountProfileSchema = z.object({
+  name: z.string().trim().min(2).max(100)
+});
+
+export type UpdateAccountProfileInput = z.infer<typeof updateAccountProfileSchema>;

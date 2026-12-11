@@ -43,6 +43,13 @@
       "when": 1796900200000,
       "tag": "0005_review_reports_and_lab_appeals",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796969673264,
+      "tag": "0006_coupons_and_chapter_qa",
+      "breakpoints": true
     }
   ]
 }

@@ -28,19 +28,47 @@ import {
   SelectValue,
   Textarea
 } from '@tool-school/ui';
-import { BarChart3, Plus, Users, Wallet } from 'lucide-react';
+import { BarChart3, Clock, ExternalLink, Plus, Users, Wallet, Wrench } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { apiClientFetch, ClientApiError } from '@/lib/api-client';
 import type { StudioAnalyticsResponse, StudioCourseRecord } from '@/lib/api-types';
-import { formatCourseLevel, formatIdr } from '@/lib/format';
+import { formatCourseLevel, formatDate, formatIdr } from '@/lib/format';
+
+interface PendingLabRow {
+  id: string;
+  labTitle: string;
+  courseId: string;
+  courseTitle: string;
+  studentName: string;
+  repoUrl: string;
+  submittedAt: string;
+  hoursElapsed: number;
+  isOverdue: boolean;
+}
+
+interface PayoutLedgerRow {
+  id: string;
+  orderId: string;
+  courseTitle: string | null;
+  grossIdr: number;
+  platformFeeIdr: number;
+  netIdr: number;
+  orderStatus: string;
+  promoCode: string | null;
+  createdAt: string;
+}
 
 export function StudioDashboardClient({
   initialCourses,
+  initialPendingLabs = [],
+  initialPayouts = [],
   analytics
 }: {
   initialCourses: StudioCourseRecord[];
+  initialPendingLabs?: PendingLabRow[];
+  initialPayouts?: PayoutLedgerRow[];
   analytics: StudioAnalyticsResponse;
 }) {
   const router = useRouter();
@@ -54,6 +82,8 @@ export function StudioDashboardClient({
   const [priceIdr, setPriceIdr] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const pendingLabs = initialPendingLabs;
+  const payouts = initialPayouts;
 
   function deriveSlug(value: string): string {
     return value
@@ -421,6 +451,117 @@ export function StudioDashboardClient({
           </Card>
         </div>
       </div>
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-zinc-900 dark:text-zinc-50">
+            <Wrench className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            Pending Hands-On Lab Reviews ({pendingLabs.length})
+          </h2>
+          <span className="text-xs text-zinc-500">48-hour creator review SLA</span>
+        </div>
+
+        <Card className="overflow-hidden">
+          {pendingLabs.length === 0 ? (
+            <div className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
+              All hands-on lab submissions across your courses are reviewed.
+            </div>
+          ) : (
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              {pendingLabs.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-3 p-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={item.isOverdue ? 'danger' : 'warning'}>
+                        <Clock className="h-3 w-3" />
+                        {item.hoursElapsed}h waiting{item.isOverdue ? ' · SLA overdue' : ''}
+                      </Badge>
+                      <span className="text-xs text-zinc-500">{item.courseTitle}</span>
+                    </div>
+                    <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      {item.labTitle} — {item.studentName}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" variant="outline" asChild>
+                      <a href={item.repoUrl} target="_blank" rel="noreferrer">
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Repo
+                      </a>
+                    </Button>
+                    <Button size="sm" asChild>
+                      <Link href={`/studio/courses/${item.courseId}`}>Review in Course</Link>
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-zinc-900 dark:text-zinc-50">
+          <Wallet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          Creator Payout Ledger ({payouts.length})
+        </h2>
+        <Card className="overflow-hidden">
+          {payouts.length === 0 ? (
+            <div className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
+              Settled course sales and creator revenue share entries will appear here.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase tracking-wider text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-400">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Course</th>
+                    <th className="px-4 py-3 font-medium">Gross</th>
+                    <th className="px-4 py-3 font-medium">Platform Fee</th>
+                    <th className="px-4 py-3 font-medium">Creator Net</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-4 py-3 text-right font-medium">Date</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                  {payouts.map((row) => (
+                    <tr key={row.id}>
+                      <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
+                        {row.courseTitle ?? 'Course Sale'}
+                        {row.promoCode && (
+                          <span className="ml-2 font-mono text-[11px] text-indigo-600 dark:text-indigo-400">
+                            ({row.promoCode})
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-zinc-600 dark:text-zinc-300">
+                        {formatIdr(row.grossIdr)}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-zinc-500">
+                        -{formatIdr(row.platformFeeIdr)}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                        {formatIdr(row.netIdr)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge variant={row.orderStatus === 'PAID' ? 'success' : 'neutral'}>
+                          {row.orderStatus}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-xs text-zinc-500">
+                        {formatDate(row.createdAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      </section>
     </div>
   );
 }

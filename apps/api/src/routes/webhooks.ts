@@ -172,11 +172,31 @@ webhookRoutes.post('/payment', async (c) => {
       return;
     }
 
-    if (order.status === 'PAID') {
+    if (order.status !== 'PENDING') {
       return;
     }
 
     if (verified.outcome === 'PAID') {
+      if (
+        verified.grossAmountIdr !== undefined &&
+        Math.abs(verified.grossAmountIdr - order.amountIdr) > 0.001
+      ) {
+        c.get('logger').warn(
+          {
+            eventId: verified.eventId,
+            orderId: order.id,
+            expectedAmountIdr: order.amountIdr,
+            receivedAmountIdr: verified.grossAmountIdr
+          },
+          'webhook_gross_amount_mismatch'
+        );
+        throw new AppError(
+          'VALIDATION_ERROR',
+          400,
+          `Webhook gross amount (${verified.grossAmountIdr}) does not match order amount (${order.amountIdr})`
+        );
+      }
+
       const paidAt = new Date();
       const transitioned = await tx
         .update(orders)
@@ -185,7 +205,7 @@ webhookRoutes.post('/payment', async (c) => {
           paidAt,
           providerRef: verified.providerRef
         })
-        .where(and(eq(orders.id, order.id), ne(orders.status, 'PAID')))
+        .where(and(eq(orders.id, order.id), eq(orders.status, 'PENDING')))
         .returning({ id: orders.id });
 
       if (!transitioned[0]) {
@@ -262,7 +282,7 @@ webhookRoutes.post('/payment', async (c) => {
           status: verified.outcome,
           providerRef: verified.providerRef
         })
-        .where(eq(orders.id, order.id));
+        .where(and(eq(orders.id, order.id), eq(orders.status, 'PENDING')));
     }
   });
 

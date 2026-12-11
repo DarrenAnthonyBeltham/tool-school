@@ -1,7 +1,16 @@
 'use client';
 
 import type { LabSubmissionStatus } from '@tool-school/shared';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Textarea } from '@tool-school/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Input,
+  Textarea
+} from '@tool-school/ui';
 import {
   AlertTriangle,
   BarChart3,
@@ -12,11 +21,13 @@ import {
   EyeOff,
   RefreshCw,
   ShieldAlert,
+  Tag,
+  Users,
   XCircle
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiClientFetch, ClientApiError } from '@/lib/api-client';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatIdr } from '@/lib/format';
 
 interface ModerationLabItem {
   id: string;
@@ -55,6 +66,28 @@ interface FunnelResponse {
   events: Record<string, { count: number; uniqueUsers: number }>;
 }
 
+interface AdminUserRow {
+  id: string;
+  name: string;
+  email: string;
+  role: 'STUDENT' | 'CREATOR' | 'ADMIN';
+  planTier: string;
+  createdAt: string;
+}
+
+interface AdminPromoRow {
+  id: string;
+  code: string;
+  discountType: 'PERCENT' | 'FIXED_IDR';
+  discountValue: number;
+  maxUses: number | null;
+  usedCount: number;
+  minAmountIdr: number;
+  expiresAt: string | null;
+  isActive: boolean;
+  createdAt: string;
+}
+
 const FUNNEL_ORDER = [
   'pricing_view',
   'free_enroll',
@@ -69,10 +102,17 @@ const FUNNEL_ORDER = [
 ] as const;
 
 export function AdminModerationClient() {
-  const [tab, setTab] = useState<'labs' | 'reviews' | 'funnel'>('labs');
+  const [tab, setTab] = useState<'labs' | 'reviews' | 'funnel' | 'users' | 'promos'>('labs');
   const [labs, setLabs] = useState<ModerationLabItem[]>([]);
   const [reviews, setReviews] = useState<ModerationReviewItem[]>([]);
   const [funnel, setFunnel] = useState<FunnelResponse | null>(null);
+  const [usersList, setUsersList] = useState<AdminUserRow[]>([]);
+  const [userSearch, setUserSearch] = useState('');
+  const [promosList, setPromosList] = useState<AdminPromoRow[]>([]);
+  const [promoCodeDraft, setPromoCodeDraft] = useState('');
+  const [promoTypeDraft, setPromoTypeDraft] = useState<'PERCENT' | 'FIXED_IDR'>('PERCENT');
+  const [promoValueDraft, setPromoValueDraft] = useState('20');
+  const [promoMaxUsesDraft, setPromoMaxUsesDraft] = useState('');
   const [showAllPending, setShowAllPending] = useState(true);
   const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -84,16 +124,22 @@ export function AdminModerationClient() {
     setLoading(true);
     setErrorMessage(null);
     try {
-      const [labsRes, reviewsRes, funnelRes] = await Promise.all([
+      const [labsRes, reviewsRes, funnelRes, usersRes, promosRes] = await Promise.all([
         apiClientFetch<{ items: ModerationLabItem[] }>(
           `/api/admin/moderation/labs?allPending=${showAllPending ? 'true' : 'false'}`
         ),
         apiClientFetch<{ items: ModerationReviewItem[] }>('/api/admin/moderation/reviews'),
-        apiClientFetch<FunnelResponse>('/api/admin/analytics/funnel?days=30')
+        apiClientFetch<FunnelResponse>('/api/admin/analytics/funnel?days=30'),
+        apiClientFetch<{ items: AdminUserRow[] }>(
+          `/api/admin/users${userSearch.trim() ? `?q=${encodeURIComponent(userSearch.trim())}` : ''}`
+        ),
+        apiClientFetch<{ items: AdminPromoRow[] }>('/api/admin/promos')
       ]);
       setLabs(labsRes.items);
       setReviews(reviewsRes.items);
       setFunnel(funnelRes);
+      setUsersList(usersRes.items);
+      setPromosList(promosRes.items);
     } catch (error) {
       setErrorMessage(
         error instanceof ClientApiError
@@ -103,7 +149,7 @@ export function AdminModerationClient() {
     } finally {
       setLoading(false);
     }
-  }, [showAllPending]);
+  }, [showAllPending, userSearch]);
 
   useEffect(() => {
     void loadAll();
@@ -155,14 +201,84 @@ export function AdminModerationClient() {
     }
   }
 
+  async function handleUpdateUserRole(
+    userId: string,
+    role: 'STUDENT' | 'CREATOR' | 'ADMIN'
+  ) {
+    setBusyId(userId);
+    setStatusMessage(null);
+    setErrorMessage(null);
+    try {
+      await apiClientFetch(`/api/admin/users/${userId}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role })
+      });
+      setStatusMessage(`Updated user role to ${role}.`);
+      await loadAll();
+    } catch (error) {
+      setErrorMessage(
+        error instanceof ClientApiError ? error.message : 'Unable to update user role.'
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleCreatePromo(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setStatusMessage(null);
+    setErrorMessage(null);
+    const parsedVal = Number(promoValueDraft);
+    const parsedMax = promoMaxUsesDraft.trim() ? Number(promoMaxUsesDraft) : null;
+    try {
+      await apiClientFetch('/api/admin/promos', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: promoCodeDraft.trim().toUpperCase(),
+          discountType: promoTypeDraft,
+          discountValue: parsedVal,
+          maxUses: parsedMax
+        })
+      });
+      setPromoCodeDraft('');
+      setPromoMaxUsesDraft('');
+      setStatusMessage('Promo code created.');
+      await loadAll();
+    } catch (error) {
+      setErrorMessage(
+        error instanceof ClientApiError ? error.message : 'Unable to create promo code.'
+      );
+    }
+  }
+
+  async function handleTogglePromo(promoId: string, isActive: boolean) {
+    setBusyId(promoId);
+    setStatusMessage(null);
+    setErrorMessage(null);
+    try {
+      await apiClientFetch(`/api/admin/promos/${promoId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive })
+      });
+      setStatusMessage(isActive ? 'Promo code activated.' : 'Promo code deactivated.');
+      await loadAll();
+    } catch (error) {
+      setErrorMessage(
+        error instanceof ClientApiError ? error.message : 'Unable to update promo code.'
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="inline-flex flex-wrap rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-zinc-800 dark:bg-zinc-900">
           <button
             type="button"
             onClick={() => setTab('labs')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
               tab === 'labs'
                 ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
                 : 'text-zinc-600 dark:text-zinc-400'
@@ -174,7 +290,7 @@ export function AdminModerationClient() {
           <button
             type="button"
             onClick={() => setTab('reviews')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
               tab === 'reviews'
                 ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
                 : 'text-zinc-600 dark:text-zinc-400'
@@ -186,7 +302,7 @@ export function AdminModerationClient() {
           <button
             type="button"
             onClick={() => setTab('funnel')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
               tab === 'funnel'
                 ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
                 : 'text-zinc-600 dark:text-zinc-400'
@@ -194,6 +310,30 @@ export function AdminModerationClient() {
           >
             <BarChart3 className="h-3.5 w-3.5" />
             30-Day Funnel
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('users')}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
+              tab === 'users'
+                ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                : 'text-zinc-600 dark:text-zinc-400'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            Users &amp; Roles ({usersList.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('promos')}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
+              tab === 'promos'
+                ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
+                : 'text-zinc-600 dark:text-zinc-400'
+            }`}
+          >
+            <Tag className="h-3.5 w-3.5" />
+            Promo Codes ({promosList.length})
           </button>
         </div>
 
@@ -398,6 +538,174 @@ export function AdminModerationClient() {
             })}
           </CardContent>
         </Card>
+      )}
+
+      {tab === 'users' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              value={userSearch}
+              onChange={(event) => setUserSearch(event.target.value)}
+              placeholder="Search user by name or email..."
+              className="max-w-sm"
+            />
+          </div>
+          <Card className="overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase tracking-wider text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-400">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">User</th>
+                    <th className="px-4 py-3 font-medium">Plan</th>
+                    <th className="px-4 py-3 font-medium">Role</th>
+                    <th className="px-4 py-3 text-right font-medium">Promote / Set Role</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                  {usersList.map((u) => (
+                    <tr key={u.id}>
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-zinc-900 dark:text-zinc-100">{u.name}</p>
+                        <p className="font-mono text-xs text-zinc-500">{u.email}</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge variant="neutral">{u.planTier}</Badge>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge variant={u.role === 'ADMIN' ? 'danger' : u.role === 'CREATOR' ? 'accent' : 'neutral'}>
+                          {u.role}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex justify-end gap-1.5">
+                          {(['STUDENT', 'CREATOR', 'ADMIN'] as const).map((nextRole) => (
+                            <Button
+                              key={nextRole}
+                              size="sm"
+                              variant={u.role === nextRole ? 'primary' : 'outline'}
+                              disabled={busyId === u.id || u.role === nextRole}
+                              onClick={() => void handleUpdateUserRole(u.id, nextRole)}
+                            >
+                              {nextRole}
+                            </Button>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {tab === 'promos' && (
+        <div className="space-y-5">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Create Launch or Cohort Promo Code</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form
+                onSubmit={(event) => void handleCreatePromo(event)}
+                className="grid gap-3 sm:grid-cols-5"
+              >
+                <Input
+                  required
+                  minLength={3}
+                  maxLength={32}
+                  value={promoCodeDraft}
+                  onChange={(event) => setPromoCodeDraft(event.target.value.toUpperCase())}
+                  placeholder="LAUNCH20"
+                  className="font-mono uppercase"
+                />
+                <select
+                  value={promoTypeDraft}
+                  onChange={(event) =>
+                    setPromoTypeDraft(event.target.value === 'FIXED_IDR' ? 'FIXED_IDR' : 'PERCENT')
+                  }
+                  className="h-9 rounded-lg border border-zinc-200 bg-white px-3 text-xs dark:border-zinc-800 dark:bg-zinc-950"
+                >
+                  <option value="PERCENT">Percent (%)</option>
+                  <option value="FIXED_IDR">Fixed (IDR)</option>
+                </select>
+                <Input
+                  type="number"
+                  required
+                  min={1}
+                  max={promoTypeDraft === 'PERCENT' ? 90 : 10000000}
+                  value={promoValueDraft}
+                  onChange={(event) => setPromoValueDraft(event.target.value)}
+                  placeholder="Discount value"
+                />
+                <Input
+                  type="number"
+                  min={1}
+                  value={promoMaxUsesDraft}
+                  onChange={(event) => setPromoMaxUsesDraft(event.target.value)}
+                  placeholder="Max uses (optional)"
+                />
+                <Button type="submit">Create Promo</Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card className="overflow-hidden">
+            {promosList.length === 0 ? (
+              <div className="p-6 text-center text-sm text-zinc-500">
+                No promo codes created yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase tracking-wider text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-400">
+                    <tr>
+                      <th className="px-4 py-3 font-medium">Code</th>
+                      <th className="px-4 py-3 font-medium">Discount</th>
+                      <th className="px-4 py-3 font-medium">Redemptions</th>
+                      <th className="px-4 py-3 font-medium">Status</th>
+                      <th className="px-4 py-3 text-right font-medium">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                    {promosList.map((promo) => (
+                      <tr key={promo.id}>
+                        <td className="px-4 py-3 font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+                          {promo.code}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs">
+                          {promo.discountType === 'PERCENT'
+                            ? `${promo.discountValue}%`
+                            : formatIdr(promo.discountValue)}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs text-zinc-500">
+                          {promo.usedCount}
+                          {promo.maxUses !== null ? ` / ${promo.maxUses}` : ' / ∞'}
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge variant={promo.isActive ? 'success' : 'neutral'}>
+                            {promo.isActive ? 'Active' : 'Inactive'}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busyId === promo.id}
+                            onClick={() => void handleTogglePromo(promo.id, !promo.isActive)}
+                          >
+                            {promo.isActive ? 'Disable' : 'Enable'}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </div>
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 import type { SessionUser } from '@tool-school/shared';
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 import type { SessionMeResponse } from './api-types';
 
 function getServerApiBaseUrl(): string {
@@ -82,11 +83,11 @@ export async function apiAuthServerFetch<T>(path: string): Promise<T | null> {
   return (await response.json()) as T;
 }
 
-export async function getServerSession(): Promise<SessionUser | null> {
+export const getServerSession = cache(async (): Promise<SessionUser | null> => {
   try {
     const data = await apiAuthServerFetch<SessionMeResponse>('/api/me');
     return data?.user ?? null;
   } catch {
     return null;
   }
-}
+});

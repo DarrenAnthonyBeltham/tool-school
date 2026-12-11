@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
   claimCertificateSchema,
+  createChapterDiscussionSchema,
   labShowcaseQuerySchema,
   normalizeWhatsappPhone,
   reportCourseReviewSchema,
   reviewLabSubmissionSchema,
   submitLabSchema,
   trackAnalyticsEventSchema,
+  updateAccountProfileSchema,
   updateCourseLabSchema,
   updateNotificationPreferencesSchema,
+  updateUserRoleSchema,
   upsertCourseReviewSchema
 } from './schemas/community';
+import {
+  calculatePromoDiscountIdr,
+  createPromoCodeSchema
+} from './schemas/billing';
 import { courseCatalogQuerySchema } from './schemas/course';
 
 describe('Community, lab, and notification schemas', () => {
@@ -138,5 +145,37 @@ describe('Community, lab, and notification schemas', () => {
       courseSlug: 'starter-kit',
       isPublic: false
     });
+
+    expect(
+      calculatePromoDiscountIdr({
+        baseAmountIdr: 200000,
+        discountType: 'PERCENT',
+        discountValue: 25
+      })
+    ).toEqual({ discountIdr: 50000, finalAmountIdr: 150000 });
+
+    expect(
+      calculatePromoDiscountIdr({
+        baseAmountIdr: 50000,
+        discountType: 'FIXED_IDR',
+        discountValue: 999999
+      })
+    ).toEqual({ discountIdr: 49000, finalAmountIdr: 1000 });
+
+    expect(
+      createPromoCodeSchema.safeParse({
+        code: 'launch20',
+        discountType: 'PERCENT',
+        discountValue: 95
+      }).success
+    ).toBe(false);
+
+    expect(
+      createChapterDiscussionSchema.safeParse({
+        body: 'How should we handle Redis timeouts here?'
+      }).success
+    ).toBe(true);
+    expect(updateAccountProfileSchema.safeParse({ name: 'A' }).success).toBe(false);
+    expect(updateUserRoleSchema.safeParse({ role: 'CREATOR' }).success).toBe(true);
   });
 });

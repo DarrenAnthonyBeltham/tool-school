@@ -34,6 +34,15 @@ export interface NotificationDeliveryResult {
 }
 
 export function getNotificationProviderStatus() {
+  if (env.NODE_ENV === 'test') {
+    return {
+      emailConfigured: false,
+      emailProvider: 'LOG_ONLY',
+      whatsappConfigured: false,
+      whatsappProvider: 'LOG_ONLY'
+    };
+  }
+
   const emailConfigured = Boolean(
     env.RESEND_API_KEY && !env.RESEND_API_KEY.includes('replace-me')
   );
@@ -56,6 +65,48 @@ export function getNotificationProviderStatus() {
         ? 'WHATSAPP_CLOUD'
         : 'LOG_ONLY'
   };
+}
+
+export async function sendTransactionalAuthEmail(params: {
+  to: string;
+  subject: string;
+  textBody: string;
+  htmlBody: string;
+}): Promise<void> {
+  const status = getNotificationProviderStatus();
+  if (!status.emailConfigured || !env.RESEND_API_KEY) {
+    notifyLogger.info(
+      { to: params.to, subject: params.subject, preview: params.textBody },
+      'auth_email_log_only'
+    );
+    return;
+  }
+
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        from: env.EMAIL_FROM,
+        to: [params.to],
+        subject: params.subject,
+        text: params.textBody,
+        html: params.htmlBody
+      })
+    });
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      notifyLogger.error(
+        { to: params.to, status: response.status, error: errText.slice(0, 240) },
+        'auth_email_send_failed'
+      );
+    }
+  } catch (error) {
+    notifyLogger.error({ err: error, to: params.to }, 'auth_email_send_exception');
+  }
 }
 
 export function getWhatsappTemplateName(eventType: NotificationEventType): string {

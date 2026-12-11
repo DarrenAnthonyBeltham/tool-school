@@ -7,8 +7,10 @@ import {
 } from '@tool-school/shared';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { env } from '../env';
 import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
+import { enqueueLifecycleNotification } from '../lib/notifications';
 import { redis } from '../lib/redis';
 import { parseJsonBody, parseQueryParams, parseUuidParam } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
@@ -262,8 +264,24 @@ labRoutes.put('/:labId/submit', requireAuth, async (c) => {
     })
     .returning();
 
+  const savedSubmission = upserted[0];
+  if (savedSubmission && record.courseCreatorId !== user.id) {
+    const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
+    const studioUrl = `${appUrl}/studio/courses/${record.lab.courseId}`;
+    await enqueueLifecycleNotification({
+      userId: record.courseCreatorId,
+      eventType: 'PROGRESS_NUDGE',
+      idempotencyKey: `CREATOR_LAB_SUBMITTED:${savedSubmission.id}:${now.getTime()}`,
+      subject: `New Lab Submission to Review: ${record.lab.title}`,
+      textBody: `${user.name} submitted "${record.lab.title}" in ${record.courseTitle}. Please review within the 48-hour SLA.`,
+      actionUrl: studioUrl,
+      actionLabel: 'Open Review Queue',
+      templateParams: [user.name, record.lab.title, studioUrl]
+    });
+  }
+
   return c.json({
-    submission: upserted[0]
+    submission: savedSubmission
   });
 });
 

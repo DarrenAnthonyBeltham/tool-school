@@ -6,6 +6,7 @@ import {
   notificationLogs,
   notificationPreferences,
   orders,
+  promoCodes,
   users
 } from '@tool-school/db';
 import { eq, inArray, like } from 'drizzle-orm';
@@ -259,6 +260,7 @@ describe('Authenticated moat happy-path integration flows', () => {
       .select({ id: users.id })
       .from(users)
       .where(like(users.email, '%@toolschool.test'));
+    await db.delete(promoCodes).where(like(promoCodes.code, 'TESTPROMO%'));
     const testUserIds = testUsers.map((row) => row.id);
     if (testUserIds.length > 0) {
       await db.delete(orders).where(inArray(orders.userId, testUserIds));
@@ -720,6 +722,75 @@ describe('Authenticated moat happy-path integration flows', () => {
       .limit(1);
     expect(enrollmentAfterRefund[0]?.status).toBe('REVOKED');
 
+    const lateSettlementRes = await app.request('/api/webhooks/payment?provider=MIDTRANS', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        order_id: freeOrderId,
+        status_code: statusCode,
+        gross_amount: grossAmount,
+        signature_key: refundSig,
+        transaction_status: 'settlement',
+        transaction_id: `tx-late-settle-${runId}`
+      })
+    });
+    expect(lateSettlementRes.status).toBe(200);
+
+    const [orderAfterLateSettle, enrollmentAfterLateSettle] = await Promise.all([
+      db.select({ status: orders.status }).from(orders).where(eq(orders.id, freeOrderId)).limit(1),
+      db
+        .select({ status: enrollments.status })
+        .from(enrollments)
+        .where(eq(enrollments.userId, student.id))
+        .limit(1)
+    ]);
+    expect(orderAfterLateSettle[0]?.status).toBe('REFUNDED');
+    expect(enrollmentAfterLateSettle[0]?.status).toBe('REVOKED');
+
+    const pendingMismatchOrder = await db
+      .insert(orders)
+      .values({
+        userId: reporter.id,
+        courseId: null,
+        orderType: 'AI_PRO_SUBSCRIPTION',
+        targetPlanTier: 'PRO',
+        billingCycle: 'MONTHLY',
+        amountIdr: 149000,
+        platformFeeIdr: 149000,
+        creatorNetIdr: 0,
+        status: 'PENDING',
+        provider: 'MIDTRANS',
+        providerRef: `pending-mismatch-${runId}`
+      })
+      .returning();
+
+    const mismatchOrderId = pendingMismatchOrder[0]!.id;
+    const mismatchAmount = '1000.00';
+    const mismatchSig = createHash('sha512')
+      .update(`${mismatchOrderId}${statusCode}${mismatchAmount}${env.MIDTRANS_SERVER_KEY}`)
+      .digest('hex');
+
+    const mismatchRes = await app.request('/api/webhooks/payment?provider=MIDTRANS', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        order_id: mismatchOrderId,
+        status_code: statusCode,
+        gross_amount: mismatchAmount,
+        signature_key: mismatchSig,
+        transaction_status: 'settlement',
+        transaction_id: `tx-mismatch-${runId}`
+      })
+    });
+    expect(mismatchRes.status).toBe(400);
+
+    const orderAfterMismatch = await db
+      .select({ status: orders.status })
+      .from(orders)
+      .where(eq(orders.id, mismatchOrderId))
+      .limit(1);
+    expect(orderAfterMismatch[0]?.status).toBe('PENDING');
+
     const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
     await db
       .update(users)
@@ -1069,4 +1140,192 @@ describe('Authenticated moat happy-path integration flows', () => {
       await redis.del(quotaKey);
     }
   });
+
+  it('supports account profile updates, promo checkout, pending order cancel, admin roles, chapter Q&A, studio inbox/payouts, and public portfolios', async () => {
+    if (!dbAvailable) {
+      return;
+    }
+
+    const authConfigRes = await app.request('/api/auth-config');
+    expect(authConfigRes.status).toBe(200);
+    const authConfigBody = (await authConfigRes.json()) as { googleEnabled: boolean };
+    expect(typeof authConfigBody.googleEnabled).toBe('boolean');
+
+    const updateNameRes = await app.request('/api/me', {
+      method: 'PATCH',
+      headers: authHeaders(student, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ name: 'Test Student Updated' })
+    });
+    expect(updateNameRes.status).toBe(200);
+    const updatedMe = (await updateNameRes.json()) as { user: { name: string } };
+    expect(updatedMe.user.name).toBe('Test Student Updated');
+
+    const overviewRes = await app.request('/api/billing/overview', {
+      headers: authHeaders(reporter)
+    });
+    expect(overviewRes.status).toBe(200);
+    const overviewBody = (await overviewRes.json()) as {
+      ownedCourses: Array<{ totalChapters?: number; completedChapters?: number }>;
+    };
+    expect(overviewBody.ownedCourses.length).toBeGreaterThanOrEqual(1);
+    expect(typeof overviewBody.ownedCourses[0]?.totalChapters).toBe('number');
+
+    const promoCodeValue = `TESTPROMO${runId.toUpperCase()}`;
+    const createPromoRes = await app.request('/api/admin/promos', {
+      method: 'POST',
+      headers: authHeaders(adminActor, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        code: promoCodeValue,
+        discountType: 'PERCENT',
+        discountValue: 20,
+        maxUses: 5
+      })
+    });
+    expect(createPromoRes.status).toBe(201);
+
+    const validatePromoRes = await app.request('/api/checkout/validate-promo', {
+      method: 'POST',
+      headers: authHeaders(reporter, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        code: promoCodeValue,
+        orderType: 'AI_PRO_SUBSCRIPTION',
+        targetPlanTier: 'PRO',
+        billingCycle: 'MONTHLY'
+      })
+    });
+    expect(validatePromoRes.status).toBe(200);
+    const validatedPromo = (await validatePromoRes.json()) as {
+      promo: { code: string; discountIdr: number; finalAmountIdr: number };
+    };
+    expect(validatedPromo.promo.code).toBe(promoCodeValue);
+    expect(validatedPromo.promo.discountIdr).toBeGreaterThan(0);
+
+    await db
+      .update(promoCodes)
+      .set({ usedCount: 1 })
+      .where(eq(promoCodes.code, promoCodeValue));
+
+    const pendingOrderToCancel = await db
+      .insert(orders)
+      .values({
+        userId: reporter.id,
+        courseId: null,
+        orderType: 'AI_MAX_SUBSCRIPTION',
+        targetPlanTier: 'MAX',
+        billingCycle: 'MONTHLY',
+        amountIdr: 279200,
+        discountIdr: 69800,
+        promoCode: promoCodeValue,
+        platformFeeIdr: 279200,
+        creatorNetIdr: 0,
+        status: 'PENDING',
+        provider: 'MIDTRANS',
+        providerRef: `cancel-me-${runId}`
+      })
+      .returning();
+
+    const cancelOrderRes = await app.request(
+      `/api/billing/orders/${pendingOrderToCancel[0]!.id}`,
+      {
+        method: 'DELETE',
+        headers: authHeaders(reporter)
+      }
+    );
+    expect(cancelOrderRes.status).toBe(200);
+
+    const promoAfterCancel = await db
+      .select({ usedCount: promoCodes.usedCount })
+      .from(promoCodes)
+      .where(eq(promoCodes.code, promoCodeValue))
+      .limit(1);
+    expect(promoAfterCancel[0]?.usedCount).toBe(0);
+
+    const selfDemoteRes = await app.request(`/api/admin/users/${adminActor.id}/role`, {
+      method: 'PATCH',
+      headers: authHeaders(adminActor, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ role: 'STUDENT' })
+    });
+    expect(selfDemoteRes.status).toBe(409);
+
+    const promoteRes = await app.request(`/api/admin/users/${reporter.id}/role`, {
+      method: 'PATCH',
+      headers: authHeaders(adminActor, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ role: 'CREATOR' })
+    });
+    expect(promoteRes.status).toBe(200);
+    const promoted = (await promoteRes.json()) as { user: { role: string } };
+    expect(promoted.user.role).toBe('CREATOR');
+
+    const askRes = await app.request(
+      `/api/learn/${testCourseSlug}/chapters/${testChapterIds[0]}/discussions`,
+      {
+        method: 'POST',
+        headers: authHeaders(reporter, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          body: 'Should we run health checks on a separate timeout?'
+        })
+      }
+    );
+    expect(askRes.status).toBe(201);
+    const askBody = (await askRes.json()) as { discussion: { id: string } };
+
+    const replyRes = await app.request(
+      `/api/learn/${testCourseSlug}/chapters/${testChapterIds[0]}/discussions`,
+      {
+        method: 'POST',
+        headers: authHeaders(creator, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          parentId: askBody.discussion.id,
+          body: 'Yes, keep readiness checks under 2 seconds.'
+        })
+      }
+    );
+    expect(replyRes.status).toBe(201);
+    const replyBody = (await replyRes.json()) as {
+      discussion: { isCreatorAnswer: boolean };
+    };
+    expect(replyBody.discussion.isCreatorAnswer).toBe(true);
+
+    const pinRes = await app.request(`/api/learn/discussions/${askBody.discussion.id}/pin`, {
+      method: 'PATCH',
+      headers: authHeaders(creator, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ isPinned: true })
+    });
+    expect(pinRes.status).toBe(200);
+
+    const listQaRes = await app.request(
+      `/api/learn/${testCourseSlug}/chapters/${testChapterIds[0]}/discussions`,
+      { headers: authHeaders(reporter) }
+    );
+    expect(listQaRes.status).toBe(200);
+    const listQaBody = (await listQaRes.json()) as {
+      items: Array<{ id: string; isPinned: boolean }>;
+    };
+    expect(listQaBody.items.length).toBeGreaterThanOrEqual(2);
+    expect(listQaBody.items[0]?.isPinned).toBe(true);
+
+    const deleteQaRes = await app.request(
+      `/api/learn/discussions/${askBody.discussion.id}`,
+      {
+        method: 'DELETE',
+        headers: authHeaders(creator)
+      }
+    );
+    expect(deleteQaRes.status).toBe(200);
+
+    const [pendingLabsRes, payoutsRes, portfolioRes] = await Promise.all([
+      app.request('/api/studio/pending-labs', { headers: authHeaders(creator) }),
+      app.request('/api/studio/payouts', { headers: authHeaders(creator) }),
+      app.request(`/api/certificates/portfolio/${student.id}`)
+    ]);
+    expect(pendingLabsRes.status).toBe(200);
+    expect(payoutsRes.status).toBe(200);
+    expect(portfolioRes.status).toBe(200);
+    const portfolioBody = (await portfolioRes.json()) as {
+      profile: { name: string };
+      showcasedLabs: Array<Record<string, unknown>>;
+    };
+    expect(portfolioBody.profile.name).toBe('Test Student Updated');
+    expect(portfolioBody.showcasedLabs.every((lab) => lab.notes === undefined)).toBe(true);
+  }, 20_000);
 });

@@ -4,11 +4,14 @@ import { apiAuthServerFetch, getServerSession } from '@/lib/api-server';
 import type { LearnWorkspaceResponse } from '@/lib/api-types';
 
 export default async function LearnChapterPage({
-  params
+  params,
+  searchParams
 }: {
   params: Promise<{ courseSlug: string; chapterSlug: string }>;
+  searchParams: Promise<{ view?: string }>;
 }) {
   const { courseSlug, chapterSlug } = await params;
+  const query = await searchParams;
 
   const [user, workspace] = await Promise.all([
     getServerSession(),
@@ -28,6 +31,7 @@ export default async function LearnChapterPage({
     <LearningSpaceClient
       workspace={workspace}
       initialChapterSlug={chapterSlug}
+      initialView={query.view === 'labs' ? 'labs' : 'chapters'}
       isAuthenticated={Boolean(user)}
     />
   );
