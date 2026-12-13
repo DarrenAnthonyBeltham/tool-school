@@ -1,8 +1,11 @@
+import { AppError } from '@tool-school/shared';
 import { describe, expect, it } from 'vitest';
 import {
   consumeMonthlyQuotaSlot,
   consumeSlidingWindowRateLimit,
+  enforceFixedWindowRateLimit,
   evaluateMonthlyQuota,
+  extractClientIp,
   releaseMonthlyQuotaSlot,
   type RedisEvalLike
 } from './rate-limit';
@@ -177,5 +180,42 @@ describe('Monthly AI quota metering', () => {
     expect(retry.allowed).toBe(true);
     expect(retry.used).toBe(3);
     expect(retry.remaining).toBe(0);
+  });
+});
+
+describe('Unified fixed-window rate limiter and IP extraction', () => {
+  it('extracts client IP from X-Forwarded-For or X-Real-IP and enforces window limit', async () => {
+    const headers = new Headers({
+      'x-forwarded-for': '203.0.113.42, 10.0.0.1',
+      'x-real-ip': '10.0.0.2'
+    });
+    expect(extractClientIp(headers)).toBe('203.0.113.42');
+    expect(extractClientIp(new Headers())).toBe('local');
+
+    const bucketKey = `ts:test:fixed:${Date.now()}`;
+    await enforceFixedWindowRateLimit({
+      key: bucketKey,
+      limit: 2,
+      windowSeconds: 60,
+      message: 'Rate limit exceeded'
+    });
+    await enforceFixedWindowRateLimit({
+      key: bucketKey,
+      limit: 2,
+      windowSeconds: 60,
+      message: 'Rate limit exceeded'
+    });
+
+    await expect(
+      enforceFixedWindowRateLimit({
+        key: bucketKey,
+        limit: 2,
+        windowSeconds: 60,
+        message: 'Rate limit exceeded'
+      })
+    ).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      statusCode: 429
+    } satisfies Partial<AppError>);
   });
 });

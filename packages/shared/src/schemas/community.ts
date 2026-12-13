@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   analyticsEventNameSchema,
+  courseLevelSchema,
   labSubmissionStatusSchema,
   notificationChannelSchema
 } from '../enums';
@@ -118,6 +119,8 @@ export const studioLabSubmissionsQuerySchema = z.object({
 export type StudioLabSubmissionsQueryInput = z.infer<typeof studioLabSubmissionsQuerySchema>;
 
 export const labShowcaseQuerySchema = z.object({
+  category: z.string().trim().min(1).max(64).optional(),
+  level: courseLevelSchema.optional(),
   limit: z.coerce.number().int().min(1).max(50).default(24),
   offset: z.coerce.number().int().min(0).default(0)
 });
@@ -241,6 +244,12 @@ export const createChapterDiscussionSchema = z.object({
 
 export type CreateChapterDiscussionInput = z.infer<typeof createChapterDiscussionSchema>;
 
+export const updateChapterDiscussionSchema = z.object({
+  body: z.string().trim().min(3).max(2000)
+});
+
+export type UpdateChapterDiscussionInput = z.infer<typeof updateChapterDiscussionSchema>;
+
 export const pinChapterDiscussionSchema = z.object({
   isPinned: z.boolean()
 });
@@ -258,3 +267,13 @@ export const updateAccountProfileSchema = z.object({
 });
 
 export type UpdateAccountProfileInput = z.infer<typeof updateAccountProfileSchema>;
+
+export const activateCreatorSchema = z.object({
+  acceptedTerms: z.literal(true, {
+    errorMap: () => ({
+      message: 'Please accept the Creator Studio guidelines and 48-hour lab review SLA'
+    })
+  })
+});
+
+export type ActivateCreatorInput = z.infer<typeof activateCreatorSchema>;

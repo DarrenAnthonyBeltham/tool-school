@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  activateCreatorSchema,
   claimCertificateSchema,
   createChapterDiscussionSchema,
   labShowcaseQuerySchema,
@@ -9,6 +10,7 @@ import {
   submitLabSchema,
   trackAnalyticsEventSchema,
   updateAccountProfileSchema,
+  updateChapterDiscussionSchema,
   updateCourseLabSchema,
   updateNotificationPreferencesSchema,
   updateUserRoleSchema,
@@ -19,6 +21,7 @@ import {
   createPromoCodeSchema
 } from './schemas/billing';
 import { courseCatalogQuerySchema } from './schemas/course';
+import { upsertChapterNoteSchema } from './schemas/learning';
 
 describe('Community, lab, and notification schemas', () => {
   it('validates course reviews and rejects out-of-range ratings', () => {
@@ -177,5 +180,43 @@ describe('Community, lab, and notification schemas', () => {
     ).toBe(true);
     expect(updateAccountProfileSchema.safeParse({ name: 'A' }).success).toBe(false);
     expect(updateUserRoleSchema.safeParse({ role: 'CREATOR' }).success).toBe(true);
+  });
+
+  it('validates catalog sort modes, showcase filters, chapter notes, discussion edits, and creator activation', () => {
+    expect(courseCatalogQuerySchema.parse({}).sort).toBe('newest');
+    expect(courseCatalogQuerySchema.parse({ sort: 'popular' }).sort).toBe('popular');
+    expect(courseCatalogQuerySchema.parse({ sort: 'rating' }).sort).toBe('rating');
+    expect(courseCatalogQuerySchema.safeParse({ sort: 'random' }).success).toBe(false);
+
+    expect(
+      labShowcaseQuerySchema.parse({
+        category: 'Developer Tools',
+        level: 'ADVANCED',
+        limit: '12'
+      })
+    ).toEqual({
+      category: 'Developer Tools',
+      level: 'ADVANCED',
+      limit: 12,
+      offset: 0
+    });
+
+    expect(upsertChapterNoteSchema.safeParse({}).success).toBe(false);
+    expect(
+      upsertChapterNoteSchema.safeParse({
+        isBookmarked: true,
+        contentMd: '## Key Takeaway\nUse HNSW cosine index with tenant filter.'
+      }).success
+    ).toBe(true);
+
+    expect(updateChapterDiscussionSchema.safeParse({ body: 'ok' }).success).toBe(false);
+    expect(
+      updateChapterDiscussionSchema.safeParse({
+        body: 'Updated benchmark numbers after adding composite index.'
+      }).success
+    ).toBe(true);
+
+    expect(activateCreatorSchema.safeParse({ acceptedTerms: false }).success).toBe(false);
+    expect(activateCreatorSchema.safeParse({ acceptedTerms: true }).success).toBe(true);
   });
 });

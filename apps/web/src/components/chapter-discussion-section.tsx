@@ -1,7 +1,7 @@
 'use client';
 
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Textarea } from '@tool-school/ui';
-import { MessageSquare, Pin, Reply, Trash2 } from 'lucide-react';
+import { MessageSquare, Pencil, Pin, Reply, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiClientFetch, ClientApiError } from '@/lib/api-client';
 import { formatDate } from '@/lib/format';
@@ -13,6 +13,7 @@ interface DiscussionItem {
   isPinned: boolean;
   isCreatorAnswer: boolean;
   createdAt: string;
+  updatedAt?: string;
   authorName: string;
   authorRole: string;
   isMine: boolean;
@@ -22,6 +23,13 @@ interface DiscussionListResponse {
   canPost: boolean;
   canModerate: boolean;
   items: DiscussionItem[];
+}
+
+function wasEdited(item: DiscussionItem): boolean {
+  if (!item.updatedAt) {
+    return false;
+  }
+  return new Date(item.updatedAt).getTime() - new Date(item.createdAt).getTime() > 1500;
 }
 
 export function ChapterDiscussionSection({
@@ -37,6 +45,9 @@ export function ChapterDiscussionSection({
   const [questionBody, setQuestionBody] = useState('');
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [replyBody, setReplyBody] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editBody, setEditBody] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -54,6 +65,9 @@ export function ChapterDiscussionSection({
   useEffect(() => {
     setReplyingToId(null);
     setReplyBody('');
+    setEditingId(null);
+    setEditBody('');
+    setConfirmDeleteId(null);
     setErrorMessage(null);
     void loadDiscussions();
   }, [loadDiscussions]);
@@ -94,6 +108,32 @@ export function ChapterDiscussionSection({
     }
   }
 
+  async function handleSaveEdit(event: FormEvent<HTMLFormElement>, discussionId: string) {
+    event.preventDefault();
+    const trimmed = editBody.trim();
+    if (trimmed.length < 3) {
+      return;
+    }
+
+    setSubmitting(true);
+    setErrorMessage(null);
+    try {
+      await apiClientFetch(`/api/learn/discussions/${discussionId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ body: trimmed })
+      });
+      setEditingId(null);
+      setEditBody('');
+      await loadDiscussions();
+    } catch (error) {
+      setErrorMessage(
+        error instanceof ClientApiError ? error.message : 'Unable to update post.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function handleTogglePin(item: DiscussionItem) {
     setErrorMessage(null);
     try {
@@ -115,6 +155,7 @@ export function ChapterDiscussionSection({
       await apiClientFetch(`/api/learn/discussions/${discussionId}`, {
         method: 'DELETE'
       });
+      setConfirmDeleteId(null);
       await loadDiscussions();
     } catch (error) {
       setErrorMessage(
@@ -203,6 +244,7 @@ export function ChapterDiscussionSection({
                       )}
                       <span className="text-[11px] text-zinc-400">
                         {formatDate(question.createdAt)}
+                        {wasEdited(question) ? ' · edited' : ''}
                       </span>
                     </div>
                     <div className="flex items-center gap-1">
@@ -219,6 +261,20 @@ export function ChapterDiscussionSection({
                           Reply
                         </Button>
                       )}
+                      {question.isMine && editingId !== question.id && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          aria-label="Edit post"
+                          onClick={() => {
+                            setEditingId(question.id);
+                            setEditBody(question.body);
+                          }}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
                       {data.canModerate && (
                         <Button
                           type="button"
@@ -230,22 +286,79 @@ export function ChapterDiscussionSection({
                           {question.isPinned ? 'Unpin' : 'Pin'}
                         </Button>
                       )}
-                      {(question.isMine || data.canModerate) && (
+                      {(question.isMine || data.canModerate) &&
+                        (confirmDeleteId === question.id ? (
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void handleDelete(question.id)}
+                              className="border-rose-300 text-rose-600 dark:border-rose-500/40 dark:text-rose-400"
+                            >
+                              Confirm
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            aria-label="Delete post"
+                            onClick={() => setConfirmDeleteId(question.id)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                          </Button>
+                        ))}
+                    </div>
+                  </div>
+
+                  {editingId === question.id ? (
+                    <form
+                      onSubmit={(event) => void handleSaveEdit(event, question.id)}
+                      className="mt-2 space-y-2"
+                    >
+                      <Textarea
+                        rows={2}
+                        minLength={3}
+                        maxLength={2000}
+                        value={editBody}
+                        onChange={(event) => setEditBody(event.target.value)}
+                      />
+                      <div className="flex justify-end gap-2">
                         <Button
                           type="button"
                           size="sm"
                           variant="ghost"
-                          aria-label="Delete post"
-                          onClick={() => void handleDelete(question.id)}
+                          onClick={() => {
+                            setEditingId(null);
+                            setEditBody('');
+                          }}
                         >
-                          <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                          Cancel
                         </Button>
-                      )}
-                    </div>
-                  </div>
-                  <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
-                    {question.body}
-                  </p>
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={submitting || editBody.trim().length < 3}
+                        >
+                          Save
+                        </Button>
+                      </div>
+                    </form>
+                  ) : (
+                    <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
+                      {question.body}
+                    </p>
+                  )}
 
                   {replies.length > 0 && (
                     <div className="mt-3 space-y-2 border-l-2 border-indigo-200 pl-3 dark:border-indigo-500/30">
@@ -264,23 +377,97 @@ export function ChapterDiscussionSection({
                               )}
                               <span className="text-[11px] text-zinc-400">
                                 {formatDate(reply.createdAt)}
+                                {wasEdited(reply) ? ' · edited' : ''}
                               </span>
                             </div>
-                            {(reply.isMine || data.canModerate) && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                aria-label="Delete reply"
-                                onClick={() => void handleDelete(reply.id)}
-                              >
-                                <Trash2 className="h-3 w-3 text-rose-500" />
-                              </Button>
-                            )}
+                            <div className="flex items-center gap-1">
+                              {reply.isMine && editingId !== reply.id && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  aria-label="Edit reply"
+                                  onClick={() => {
+                                    setEditingId(reply.id);
+                                    setEditBody(reply.body);
+                                  }}
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                </Button>
+                              )}
+                              {(reply.isMine || data.canModerate) &&
+                                (confirmDeleteId === reply.id ? (
+                                  <div className="flex items-center gap-1">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => void handleDelete(reply.id)}
+                                      className="border-rose-300 text-rose-600 dark:border-rose-500/40 dark:text-rose-400"
+                                    >
+                                      Confirm
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      onClick={() => setConfirmDeleteId(null)}
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                ) : (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    aria-label="Delete reply"
+                                    onClick={() => setConfirmDeleteId(reply.id)}
+                                  >
+                                    <Trash2 className="h-3 w-3 text-rose-500" />
+                                  </Button>
+                                ))}
+                            </div>
                           </div>
-                          <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
-                            {reply.body}
-                          </p>
+
+                          {editingId === reply.id ? (
+                            <form
+                              onSubmit={(event) => void handleSaveEdit(event, reply.id)}
+                              className="mt-2 space-y-2"
+                            >
+                              <Textarea
+                                rows={2}
+                                minLength={3}
+                                maxLength={2000}
+                                value={editBody}
+                                onChange={(event) => setEditBody(event.target.value)}
+                              />
+                              <div className="flex justify-end gap-2">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setEditingId(null);
+                                    setEditBody('');
+                                  }}
+                                >
+                                  Cancel
+                                </Button>
+                                <Button
+                                  type="submit"
+                                  size="sm"
+                                  disabled={submitting || editBody.trim().length < 3}
+                                >
+                                  Save
+                                </Button>
+                              </div>
+                            </form>
+                          ) : (
+                            <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
+                              {reply.body}
+                            </p>
+                          )}
                         </div>
                       ))}
                     </div>

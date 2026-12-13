@@ -1,7 +1,18 @@
 'use client';
 
 import type { LabSubmissionStatus } from '@tool-school/shared';
-import { Badge, Button, Card, Input, Textarea } from '@tool-school/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Textarea
+} from '@tool-school/ui';
 import {
   ArrowDown,
   ArrowUp,
@@ -510,21 +521,25 @@ export function StudioLabsManager({
               </div>
 
               <div className="grid gap-3 sm:grid-cols-3">
-                <label className="flex flex-col gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  Linked Chapter (Optional)
-                  <select
-                    value={chapterId}
-                    onChange={(event) => setChapterId(event.target.value)}
-                    className="h-9 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-900 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+                <div className="flex flex-col gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  <span>Linked Chapter (Optional)</span>
+                  <Select
+                    value={chapterId || '__none__'}
+                    onValueChange={(value) => setChapterId(value === '__none__' ? '' : value)}
                   >
-                    <option value="">Course-level capstone</option>
-                    {chapters.map((chapter) => (
-                      <option key={chapter.id} value={chapter.id}>
-                        {String(chapter.position).padStart(2, '0')}. {chapter.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <SelectTrigger aria-label="Linked Chapter" className="text-xs">
+                      <SelectValue placeholder="Course-level capstone" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">Course-level capstone</SelectItem>
+                      {chapters.map((chapter) => (
+                        <SelectItem key={chapter.id} value={chapter.id}>
+                          {String(chapter.position).padStart(2, '0')}. {chapter.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
                 <label className="flex flex-col gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   Estimated Minutes

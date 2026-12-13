@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { aiUsageLogs, users } from '@tool-school/db';
-import { PLAN_DEFAULTS, type PlanTier } from '@tool-school/shared';
+import { AppError, PLAN_DEFAULTS, type PlanTier } from '@tool-school/shared';
 import { and, eq, gte, sql } from 'drizzle-orm';
 import { env } from '../env';
 import { db } from './db';
@@ -549,5 +549,84 @@ export async function incrementMonthlyAiQuota(userId: string): Promise<void> {
     }
   } catch {
     return;
+  }
+}
+
+const FIXED_WINDOW_COUNTER_LUA = `
+local key = KEYS[1]
+local windowSeconds = tonumber(ARGV[1])
+local nextVal = redis.call('INCR', key)
+if nextVal == 1 or redis.call('TTL', key) < 0 then
+  redis.call('EXPIRE', key, windowSeconds)
+end
+return nextVal
+`;
+
+const MAX_FALLBACK_RATE_BUCKETS = 5000;
+const fallbackFixedWindowBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function pruneExpiredFallbackBuckets(nowMs: number): void {
+  if (fallbackFixedWindowBuckets.size < MAX_FALLBACK_RATE_BUCKETS) {
+    return;
+  }
+  for (const [bucketKey, entry] of fallbackFixedWindowBuckets) {
+    if (entry.resetAt <= nowMs) {
+      fallbackFixedWindowBuckets.delete(bucketKey);
+    }
+  }
+  if (fallbackFixedWindowBuckets.size >= MAX_FALLBACK_RATE_BUCKETS) {
+    const oldestKey = fallbackFixedWindowBuckets.keys().next().value;
+    if (oldestKey) {
+      fallbackFixedWindowBuckets.delete(oldestKey);
+    }
+  }
+}
+
+export function extractClientIp(headers: Headers): string {
+  const forwarded = headers.get('x-forwarded-for');
+  if (forwarded) {
+    return forwarded.split(',')[0]?.trim() || 'unknown';
+  }
+  return headers.get('x-real-ip')?.trim() || 'local';
+}
+
+export async function enforceFixedWindowRateLimit(params: {
+  key: string;
+  limit: number;
+  windowSeconds: number;
+  message: string;
+}): Promise<void> {
+  try {
+    const rawCount = await redis.eval(
+      FIXED_WINDOW_COUNTER_LUA,
+      1,
+      params.key,
+      params.windowSeconds
+    );
+    const count = Number(rawCount) || 0;
+    if (count > params.limit) {
+      throw new AppError('RATE_LIMITED', 429, params.message);
+    }
+    return;
+  } catch (error) {
+    if (error instanceof AppError) {
+      throw error;
+    }
+  }
+
+  const nowMs = Date.now();
+  const existing = fallbackFixedWindowBuckets.get(params.key);
+  if (!existing || existing.resetAt <= nowMs) {
+    pruneExpiredFallbackBuckets(nowMs);
+    fallbackFixedWindowBuckets.set(params.key, {
+      count: 1,
+      resetAt: nowMs + params.windowSeconds * 1000
+    });
+    return;
+  }
+
+  existing.count += 1;
+  if (existing.count > params.limit) {
+    throw new AppError('RATE_LIMITED', 429, params.message);
   }
 }

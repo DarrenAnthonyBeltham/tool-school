@@ -5,9 +5,12 @@ import {
   ArrowLeft,
   ArrowRight,
   Award,
+  Bookmark,
+  BookmarkCheck,
   BookOpen,
   CheckCircle2,
   Circle,
+  Clock,
   FileDown,
   Loader2,
   Lock,
@@ -31,6 +34,7 @@ import { formatIdr } from '@/lib/format';
 import { AiTutorDrawer } from './ai-tutor-drawer';
 import { AutoQuizDialog } from './auto-quiz-dialog';
 import { ChapterDiscussionSection } from './chapter-discussion-section';
+import { ChapterNotesPanel } from './chapter-notes-panel';
 import { ChapterSummaryDialog } from './chapter-summary-dialog';
 import { CourseLabsPanel } from './course-labs-panel';
 import { MarkdownRenderer } from './markdown-renderer';
@@ -68,6 +72,8 @@ export function LearningSpaceClient({
   const [isTutorOpen, setIsTutorOpen] = useState(false);
   const [highlightedChapterId, setHighlightedChapterId] = useState<string | null>(null);
   const [isUpdatingProgress, setIsUpdatingProgress] = useState(false);
+  const [isTogglingBookmark, setIsTogglingBookmark] = useState(false);
+  const [showBookmarkedOnly, setShowBookmarkedOnly] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -85,6 +91,14 @@ export function LearningSpaceClient({
       ? (chapters[activeChapterIndex + 1] ?? null)
       : null;
   const completedCount = chapters.filter((item) => item.isCompleted).length;
+  const bookmarkedCount = chapters.filter((item) => item.isBookmarked).length;
+  const visibleSidebarChapters =
+    showBookmarkedOnly && bookmarkedCount > 0
+      ? chapters.filter((item) => item.isBookmarked)
+      : chapters;
+  const estimatedReadMinutes = activeChapter?.contentMd
+    ? Math.max(1, Math.round(activeChapter.contentMd.trim().split(/\s+/).length / 220))
+    : null;
   const progressPercent =
     chapters.length === 0 ? 0 : Math.round((completedCount / chapters.length) * 100);
   const passedLabCount = labs.filter((item) => item.submission?.status === 'PASSED').length;
@@ -190,6 +204,50 @@ export function LearningSpaceClient({
             }
           : item
       )
+    );
+  }
+
+  async function handleToggleBookmark(chapter: LearnChapterItem) {
+    if (!isAuthenticated) {
+      return;
+    }
+    const nextBookmarked = !Boolean(chapter.isBookmarked);
+    setIsTogglingBookmark(true);
+    setErrorMessage(null);
+
+    setChapters((prev) =>
+      prev.map((item) =>
+        item.id === chapter.id ? { ...item, isBookmarked: nextBookmarked } : item
+      )
+    );
+
+    try {
+      await apiClientFetch(
+        `/api/learn/${encodeURIComponent(workspace.course.slug)}/chapters/${chapter.id}/note`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ isBookmarked: nextBookmarked })
+        }
+      );
+    } catch (error) {
+      setChapters((prev) =>
+        prev.map((item) =>
+          item.id === chapter.id
+            ? { ...item, isBookmarked: Boolean(chapter.isBookmarked) }
+            : item
+        )
+      );
+      setErrorMessage(
+        error instanceof ClientApiError ? error.message : 'Unable to update bookmark.'
+      );
+    } finally {
+      setIsTogglingBookmark(false);
+    }
+  }
+
+  function handleNoteSaved(chapterId: string, noteMd: string) {
+    setChapters((prev) =>
+      prev.map((item) => (item.id === chapterId ? { ...item, noteMd } : item))
     );
   }
 
@@ -416,8 +474,28 @@ export function LearningSpaceClient({
               </div>
             ) : null}
 
+            {bookmarkedCount > 0 && (
+              <div className="mb-2 flex items-center justify-between px-1">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                  Chapters
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowBookmarkedOnly((prev) => !prev)}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    showBookmarkedOnly
+                      ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-200'
+                      : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  <Bookmark className="h-3 w-3" />
+                  Saved ({bookmarkedCount})
+                </button>
+              </div>
+            )}
+
             <nav aria-label="Course chapters" className="flex flex-col gap-1">
-              {chapters.map((chapter) => {
+              {visibleSidebarChapters.map((chapter) => {
                 const isActive =
                   activeView === 'chapters' && chapter.id === activeChapterId;
                 return (
@@ -451,6 +529,12 @@ export function LearningSpaceClient({
                         </span>
                       )}
                     </span>
+                    {chapter.isBookmarked && (
+                      <BookmarkCheck
+                        aria-label="Bookmarked"
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400"
+                      />
+                    )}
                   </button>
                 );
               })}
@@ -489,7 +573,10 @@ export function LearningSpaceClient({
           </>
         )}
 
-        <div ref={readerTopRef} className="flex-1 overflow-y-auto px-6 py-10 sm:px-10">
+        <div
+          ref={readerTopRef}
+          className="min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8 sm:py-10"
+        >
           {errorMessage && (
             <div className="mx-auto mb-6 max-w-[70ch] rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
               {errorMessage}
@@ -531,10 +618,16 @@ export function LearningSpaceClient({
               }`}
             >
               <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="neutral">
                     Chapter {String(activeChapter.position).padStart(2, '0')}
                   </Badge>
+                  {estimatedReadMinutes !== null && (
+                    <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                      <Clock className="h-3 w-3" />
+                      ~{estimatedReadMinutes} min read
+                    </span>
+                  )}
                   {activeChapter.isFreePreview && !workspace.hasActiveEnrollment && (
                     <Badge variant="accent">Free Preview</Badge>
                   )}
@@ -544,6 +637,28 @@ export function LearningSpaceClient({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {isAuthenticated && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-pressed={Boolean(activeChapter.isBookmarked)}
+                      disabled={isTogglingBookmark}
+                      onClick={() => void handleToggleBookmark(activeChapter)}
+                    >
+                      {activeChapter.isBookmarked ? (
+                        <>
+                          <BookmarkCheck className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                          Saved
+                        </>
+                      ) : (
+                        <>
+                          <Bookmark className="h-3.5 w-3.5" />
+                          Bookmark
+                        </>
+                      )}
+                    </Button>
+                  )}
                   {activeChapter.hasPdf && (
                     <Button
                       type="button"
@@ -637,6 +752,19 @@ export function LearningSpaceClient({
                   </Button>
                 ) : null}
               </div>
+
+              {isAuthenticated && (
+                <ChapterNotesPanel
+                  courseSlug={workspace.course.slug}
+                  courseTitle={workspace.course.title}
+                  chapterId={activeChapter.id}
+                  chapterSlug={activeChapter.slug}
+                  chapterTitle={activeChapter.title}
+                  chapterPosition={activeChapter.position}
+                  initialNoteMd={activeChapter.noteMd ?? ''}
+                  onNoteSaved={handleNoteSaved}
+                />
+              )}
 
               <ChapterDiscussionSection
                 courseSlug={workspace.course.slug}

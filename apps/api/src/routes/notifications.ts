@@ -13,7 +13,7 @@ import {
   dispatchLifecycleNotification,
   getNotificationProviderStatus
 } from '../lib/notifications';
-import { redis } from '../lib/redis';
+import { enforceFixedWindowRateLimit } from '../lib/rate-limit';
 import { verifyUnsubscribeToken } from '../lib/signed-tokens';
 import { parseJsonBody } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
@@ -116,47 +116,14 @@ publicNotificationRoutes.post('/:token', async (c) =>
 
 const TEST_NOTIFICATION_LIMIT_PER_HOUR = 5;
 const TEST_NOTIFICATION_WINDOW_SECONDS = 3600;
-const fallbackTestRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 async function enforceTestNotificationRateLimit(userId: string): Promise<void> {
-  const key = `ts:notif:test-limit:${userId}`;
-  try {
-    const count = await redis.incr(key);
-    if (count === 1) {
-      await redis.expire(key, TEST_NOTIFICATION_WINDOW_SECONDS);
-    }
-    if (count > TEST_NOTIFICATION_LIMIT_PER_HOUR) {
-      throw new AppError(
-        'RATE_LIMITED',
-        429,
-        `Test notification limit reached (${TEST_NOTIFICATION_LIMIT_PER_HOUR} per hour). Please wait before sending another test.`
-      );
-    }
-    return;
-  } catch (error) {
-    if (error instanceof AppError) {
-      throw error;
-    }
-  }
-
-  const now = Date.now();
-  const existing = fallbackTestRateBuckets.get(userId);
-  if (!existing || existing.resetAt <= now) {
-    fallbackTestRateBuckets.set(userId, {
-      count: 1,
-      resetAt: now + TEST_NOTIFICATION_WINDOW_SECONDS * 1000
-    });
-    return;
-  }
-
-  existing.count += 1;
-  if (existing.count > TEST_NOTIFICATION_LIMIT_PER_HOUR) {
-    throw new AppError(
-      'RATE_LIMITED',
-      429,
-      `Test notification limit reached (${TEST_NOTIFICATION_LIMIT_PER_HOUR} per hour). Please wait before sending another test.`
-    );
-  }
+  await enforceFixedWindowRateLimit({
+    key: `ts:notif:test-limit:${userId}`,
+    limit: TEST_NOTIFICATION_LIMIT_PER_HOUR,
+    windowSeconds: TEST_NOTIFICATION_WINDOW_SECONDS,
+    message: `Test notification limit reached (${TEST_NOTIFICATION_LIMIT_PER_HOUR} per hour). Please wait before sending another test.`
+  });
 }
 
 notificationRoutes.use('*', requireAuth);

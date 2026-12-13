@@ -1,12 +1,22 @@
-import type { CourseLevel } from '@tool-school/shared';
+import type { CourseLevel, UserRole } from '@tool-school/shared';
 import { Badge, Button, Card, CardContent, CardFooter, CardHeader, CardTitle } from '@tool-school/ui';
-import { Award, CheckCircle2, ExternalLink, GitBranch, ShieldCheck } from 'lucide-react';
+import {
+  Award,
+  BookOpen,
+  CheckCircle2,
+  ExternalLink,
+  GitBranch,
+  ShieldCheck
+} from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { CopyLinkButton } from '@/components/copy-link-button';
+import { CourseCard } from '@/components/course-card';
+import { AmbientAurora } from '@/components/motion-primitives';
 import { apiPublicServerFetch } from '@/lib/api-server';
+import { getInitials } from '@/lib/course-visuals';
 import { formatCourseLevel, formatDate } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
@@ -15,8 +25,21 @@ interface PortfolioResponse {
   profile: {
     id: string;
     name: string;
+    role?: UserRole;
     memberSince: string;
   };
+  authoredCourses?: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    summary: string;
+    category: string;
+    level: CourseLevel;
+    priceIdr: number;
+    chapterCount: number;
+    labCount: number;
+    enrolledCount: number;
+  }>;
   certificates: Array<{
     id: string;
     certificateCode: string;
@@ -83,23 +106,70 @@ export default async function PublicPortfolioPage({
     notFound();
   }
 
+  const authoredCourses = data.authoredCourses ?? [];
+
   return (
-    <div className="mx-auto max-w-6xl space-y-10 px-4 py-12 sm:px-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-zinc-200 pb-6 dark:border-zinc-800">
-        <div className="space-y-2">
-          <Badge variant="success">
-            <ShieldCheck className="h-3 w-3" />
-            Verified Tool School Engineer Portfolio
-          </Badge>
-          <h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-            {data.profile.name}
-          </h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Member since {formatDate(data.profile.memberSince)} · {data.certificates.length} public certificate(s) · {data.showcasedLabs.length} showcased lab build(s)
-          </p>
+    <div className="flex flex-col">
+      <section className="relative overflow-hidden border-b border-zinc-200/80 bg-hero-atmosphere dark:border-zinc-800/80">
+        <AmbientAurora variant="compact" />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-grid-subtle [mask-image:linear-gradient(to_bottom,white,transparent_95%)]"
+        />
+        <div className="animate-hero-enter relative mx-auto flex max-w-6xl flex-wrap items-end justify-between gap-6 px-4 py-10 sm:px-6 sm:py-12">
+          <div className="flex items-start gap-4">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 font-mono text-xl font-bold text-white shadow-md shadow-indigo-600/20">
+              {getInitials(data.profile.name)}
+            </div>
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="success">
+                  <ShieldCheck className="h-3 w-3" />
+                  Verified Engineer Portfolio
+                </Badge>
+                {data.profile.role === 'CREATOR' || authoredCourses.length > 0 ? (
+                  <Badge variant="accent">Course Creator</Badge>
+                ) : null}
+              </div>
+              <h1 className="text-3xl font-extrabold tracking-tight text-zinc-900 dark:text-zinc-50">
+                {data.profile.name}
+              </h1>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                Member since {formatDate(data.profile.memberSince)}
+                {authoredCourses.length > 0
+                  ? ` · ${authoredCourses.length} published playbook(s)`
+                  : ''}
+                {` · ${data.certificates.length} public certificate(s) · ${data.showcasedLabs.length} showcased lab build(s)`}
+              </p>
+            </div>
+          </div>
+          <CopyLinkButton path={`/u/${data.profile.id}`} label="Copy Portfolio Link" />
         </div>
-        <CopyLinkButton path={`/u/${data.profile.id}`} label="Copy Portfolio Link" />
-      </div>
+      </section>
+
+      <div className="mx-auto w-full max-w-6xl space-y-12 px-4 py-10 sm:px-6">
+        {authoredCourses.length > 0 && (
+          <section className="space-y-4">
+            <div className="flex items-center gap-2">
+              <BookOpen className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+              <h2 className="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+                Published Engineering Playbooks ({authoredCourses.length})
+              </h2>
+            </div>
+
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {authoredCourses.map((course) => (
+                <CourseCard
+                  key={course.id}
+                  course={{
+                    ...course,
+                    creatorName: data.profile.name
+                  }}
+                />
+              ))}
+            </div>
+          </section>
+        )}
 
       <section className="space-y-4">
         <div className="flex items-center gap-2">
@@ -206,6 +276,7 @@ export default async function PublicPortfolioPage({
           </div>
         )}
       </section>
+      </div>
     </div>
   );
 }

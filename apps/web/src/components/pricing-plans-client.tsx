@@ -27,6 +27,7 @@ import { trackAnalyticsEvent } from '@/lib/analytics';
 import { getPublicApiUrl } from '@/lib/api-client';
 import type { SubscriptionChangeResponse } from '@/lib/api-types';
 import { formatIdr } from '@/lib/format';
+import { AmbientAurora, MotionReveal, SpotlightCard } from './motion-primitives';
 
 interface PricingPlansClientProps {
   plans: PlanDefinition[];
@@ -161,55 +162,68 @@ export function PricingPlansClient({
   );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-16 px-4 py-14 sm:px-6">
-      <section className="mx-auto max-w-3xl text-center">
-        <Badge variant="accent">Tool School AI Plans</Badge>
-        <h1 className="mt-4 text-4xl font-bold tracking-tight text-zinc-900 sm:text-5xl dark:text-zinc-50">
-          Turn dense technical playbooks into production mastery.
-        </h1>
-        <p className="mt-4 text-base leading-relaxed text-zinc-600 sm:text-lg dark:text-zinc-400">
-          Every course includes lifetime reading and Starter AI guidance. Upgrade your AI Plan to unlock deeper pgvector synthesis, Architect &amp; Interview study modes, one-click Executive Briefs, and unlimited Auto-Quizzes across your entire library.
-        </p>
-
-        <div className="mt-8 flex flex-col items-center gap-3">
-          <div
-            role="group"
-            aria-label="Choose billing cadence"
-            className="inline-flex items-center rounded-xl border border-zinc-200 bg-white p-1 shadow-xs dark:border-zinc-800 dark:bg-zinc-900"
-          >
-            <button
-              type="button"
-              onClick={() => setBillingCycle('MONTHLY')}
-              className={`cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
-                billingCycle === 'MONTHLY'
-                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                  : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-              }`}
-            >
-              Monthly
-            </button>
-            <button
-              type="button"
-              onClick={() => setBillingCycle('ANNUAL')}
-              className={`flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
-                billingCycle === 'ANNUAL'
-                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                  : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-              }`}
-            >
-              <span>Annual</span>
-              {annualDiscountPercent > 0 && (
-                <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300">
-                  Save {annualDiscountPercent}%
-                </span>
-              )}
-            </button>
-          </div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Instant activation · Downloadable PDF invoices · Switch or downgrade anytime in Billing
+    <div className="flex flex-col">
+      <section className="relative overflow-hidden border-b border-zinc-200/80 bg-hero-atmosphere dark:border-zinc-800/80">
+        <AmbientAurora variant="hero" />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-grid-subtle [mask-image:linear-gradient(to_bottom,white,transparent_95%)]"
+        />
+        <div className="animate-hero-enter relative mx-auto max-w-3xl px-4 py-12 text-center sm:px-6 sm:py-16">
+          <Badge variant="accent">Tool School AI Plans</Badge>
+          <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-zinc-900 sm:text-5xl dark:text-zinc-50">
+            Turn dense technical playbooks into{' '}
+            <span className="animate-gradient-text bg-gradient-to-r from-indigo-600 via-violet-500 to-emerald-500 bg-clip-text text-transparent dark:from-indigo-400 dark:via-violet-400 dark:to-emerald-400">
+              production mastery
+            </span>
+            .
+          </h1>
+          <p className="mt-4 text-sm leading-relaxed text-zinc-600 sm:text-base lg:text-lg dark:text-zinc-400">
+            Every course includes lifetime reading and Starter AI guidance. Upgrade your AI Plan to unlock deeper pgvector synthesis, Architect &amp; Interview study modes, one-click Executive Briefs, and unlimited Auto-Quizzes across your entire library.
           </p>
+
+          <div className="mt-8 flex flex-col items-center gap-3">
+            <div
+              role="group"
+              aria-label="Choose billing cadence"
+              className="inline-flex items-center rounded-xl border border-zinc-200/90 bg-white/90 p-1 shadow-sm backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-900/90"
+            >
+              <button
+                type="button"
+                onClick={() => setBillingCycle('MONTHLY')}
+                className={`cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold transition-all ${
+                  billingCycle === 'MONTHLY'
+                    ? 'bg-zinc-900 text-white shadow-xs dark:bg-zinc-100 dark:text-zinc-900'
+                    : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                }`}
+              >
+                Monthly
+              </button>
+              <button
+                type="button"
+                onClick={() => setBillingCycle('ANNUAL')}
+                className={`flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-all ${
+                  billingCycle === 'ANNUAL'
+                    ? 'bg-zinc-900 text-white shadow-xs dark:bg-zinc-100 dark:text-zinc-900'
+                    : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                }`}
+              >
+                <span>Annual</span>
+                {annualDiscountPercent > 0 && (
+                  <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300">
+                    Save {annualDiscountPercent}%
+                  </span>
+                )}
+              </button>
+            </div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Instant activation · Downloadable PDF invoices · Switch or downgrade anytime in Billing
+            </p>
+          </div>
         </div>
       </section>
+
+      <div className="mx-auto w-full max-w-6xl space-y-16 px-4 py-12 sm:px-6 sm:py-14">
 
       {errorMessage && (
         <div className="mx-auto max-w-2xl rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-center text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
@@ -217,8 +231,8 @@ export function PricingPlansClient({
         </div>
       )}
 
-      <section className="grid gap-6 lg:grid-cols-3">
-        {plans.map((plan) => {
+      <section className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        {plans.map((plan, planIdx) => {
           const isCurrentPlan =
             isAuthenticated &&
             currentTier === plan.tier &&
@@ -262,16 +276,17 @@ export function PricingPlansClient({
           }
 
           return (
-            <div
-              key={plan.tier}
-              className={`relative flex flex-col justify-between rounded-2xl border p-7 transition-all ${
-                plan.highlighted
-                  ? 'border-indigo-500 bg-white shadow-xl shadow-indigo-500/10 ring-1 ring-indigo-500/30 dark:border-indigo-400/70 dark:bg-zinc-900'
-                  : isMax
-                    ? 'border-zinc-800 bg-zinc-950 text-zinc-50 shadow-lg dark:border-zinc-700 dark:bg-zinc-900/95'
-                    : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/60'
-              }`}
-            >
+            <MotionReveal key={plan.tier} delayMs={planIdx * 90} className="h-full">
+              <SpotlightCard
+                tint={plan.highlighted ? 'indigo' : isMax ? 'violet' : 'sky'}
+                className={`relative flex h-full flex-col justify-between overflow-hidden rounded-2xl border p-7 transition-all duration-300 hover:-translate-y-1 ${
+                  plan.highlighted
+                    ? 'shimmer-overlay border-indigo-500 bg-white shadow-xl shadow-indigo-500/12 ring-1 ring-indigo-500/30 dark:border-indigo-400/70 dark:bg-zinc-900'
+                    : isMax
+                      ? 'border-zinc-800 bg-zinc-950 text-zinc-50 shadow-xl hover:border-indigo-500/50 dark:border-zinc-700 dark:bg-zinc-900/95'
+                      : 'border-zinc-200/90 bg-white shadow-2xs hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900/70'
+                }`}
+              >
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -428,26 +443,29 @@ export function PricingPlansClient({
                   )}
                 </Button>
               </div>
-            </div>
+              </SpotlightCard>
+            </MotionReveal>
           );
         })}
       </section>
 
       <section className="grid gap-4 md:grid-cols-3">
-        {VALUE_PILLARS.map((pillar) => {
+        {VALUE_PILLARS.map((pillar, idx) => {
           const Icon = pillar.icon;
           return (
-            <Card key={pillar.title}>
-              <CardHeader>
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
-                  <Icon className="h-4 w-4" />
-                </span>
-                <CardTitle className="mt-3 text-base">{pillar.title}</CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                {pillar.description}
-              </CardContent>
-            </Card>
+            <MotionReveal key={pillar.title} delayMs={idx * 85} className="h-full">
+              <SpotlightCard className="h-full rounded-2xl border border-zinc-200/90 bg-white shadow-2xs transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md dark:border-zinc-800/90 dark:bg-zinc-900/80">
+                <CardHeader>
+                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <CardTitle className="mt-3 text-base">{pillar.title}</CardTitle>
+                </CardHeader>
+                <CardContent className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                  {pillar.description}
+                </CardContent>
+              </SpotlightCard>
+            </MotionReveal>
           );
         })}
       </section>
@@ -551,18 +569,21 @@ export function PricingPlansClient({
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
-          {FAQ_ITEMS.map((item) => (
-            <Card key={item.q}>
-              <CardHeader>
-                <CardTitle className="text-sm font-semibold">{item.q}</CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                {item.a}
-              </CardContent>
-            </Card>
+          {FAQ_ITEMS.map((item, idx) => (
+            <MotionReveal key={item.q} delayMs={idx * 70} className="h-full">
+              <Card className="h-full transition-colors hover:border-indigo-300/70 dark:hover:border-indigo-500/40">
+                <CardHeader>
+                  <CardTitle className="text-sm font-semibold">{item.q}</CardTitle>
+                </CardHeader>
+                <CardContent className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                  {item.a}
+                </CardContent>
+              </Card>
+            </MotionReveal>
           ))}
         </div>
       </section>
+      </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from '@tool-school/ui';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Terminal } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -121,13 +121,22 @@ export function AuthForm({ mode, nextPath }: AuthFormProps) {
   }
 
   return (
-    <Card className="mx-auto w-full max-w-md">
-      <CardHeader>
-        <CardTitle>{mode === 'login' ? 'Sign in to Tool School' : 'Create your account'}</CardTitle>
+    <Card className="mx-auto w-full max-w-md overflow-hidden shadow-lg shadow-indigo-950/5 dark:shadow-indigo-950/30">
+      <div
+        aria-hidden="true"
+        className="h-1.5 w-full bg-gradient-to-r from-indigo-600 via-violet-500 to-emerald-500"
+      />
+      <CardHeader className="space-y-2 pb-4">
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xs">
+          <Terminal className="h-4 w-4" />
+        </div>
+        <CardTitle className="text-xl font-bold">
+          {mode === 'login' ? 'Sign in to Tool School' : 'Create your account'}
+        </CardTitle>
         <CardDescription>
           {mode === 'login'
-            ? 'Access your enrolled playbooks, progress tracking, and AI Tutor.'
-            : 'Start learning with structured engineering playbooks.'}
+            ? 'Access your enrolled playbooks, progress tracking, and cited AI Tutor.'
+            : 'Start shipping real engineering labs and verifiable credentials.'}
         </CardDescription>
       </CardHeader>
       <CardContent>

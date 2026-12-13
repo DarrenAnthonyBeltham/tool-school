@@ -11,7 +11,7 @@ import { env } from '../env';
 import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
 import { enqueueLifecycleNotification } from '../lib/notifications';
-import { redis } from '../lib/redis';
+import { enforceFixedWindowRateLimit } from '../lib/rate-limit';
 import { parseJsonBody, parseQueryParams, parseUuidParam } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
 import type { AppBindings } from '../types';
@@ -20,56 +20,31 @@ export const labRoutes = new Hono<AppBindings>();
 
 const LAB_APPEAL_RATE_LIMIT_PER_HOUR = 5;
 const LAB_APPEAL_WINDOW_SECONDS = 3600;
-const labAppealRateFallback = new Map<string, { count: number; expiresAt: number }>();
 
 async function assertLabAppealRateLimit(userId: string): Promise<void> {
-  const bucketKey = `ts:labs:appeal:rl:${userId}`;
-  try {
-    const count = await redis.incr(bucketKey);
-    if (count === 1) {
-      await redis.expire(bucketKey, LAB_APPEAL_WINDOW_SECONDS);
-    }
-    if (count > LAB_APPEAL_RATE_LIMIT_PER_HOUR) {
-      throw new AppError(
-        'RATE_LIMITED',
-        429,
-        'Too many lab appeal requests. Please wait before appealing again.'
-      );
-    }
-    return;
-  } catch (error) {
-    if (error instanceof AppError) {
-      throw error;
-    }
-  }
-
-  const now = Date.now();
-  const existing = labAppealRateFallback.get(bucketKey);
-  if (!existing || existing.expiresAt <= now) {
-    labAppealRateFallback.set(bucketKey, {
-      count: 1,
-      expiresAt: now + LAB_APPEAL_WINDOW_SECONDS * 1000
-    });
-    return;
-  }
-  existing.count += 1;
-  if (existing.count > LAB_APPEAL_RATE_LIMIT_PER_HOUR) {
-    throw new AppError(
-      'RATE_LIMITED',
-      429,
-      'Too many lab appeal requests. Please wait before appealing again.'
-    );
-  }
+  await enforceFixedWindowRateLimit({
+    key: `ts:labs:appeal:rl:${userId}`,
+    limit: LAB_APPEAL_RATE_LIMIT_PER_HOUR,
+    windowSeconds: LAB_APPEAL_WINDOW_SECONDS,
+    message: 'Too many lab appeal requests. Please wait before appealing again.'
+  });
 }
 
 labRoutes.get('/showcase', async (c) => {
-  const { limit, offset } = parseQueryParams(c, labShowcaseQuerySchema);
+  const { category, level, limit, offset } = parseQueryParams(c, labShowcaseQuerySchema);
 
-  const whereClause = and(
+  const conditions = [
     eq(labSubmissions.status, 'PASSED'),
     eq(labSubmissions.isShowcased, true),
     eq(courses.status, 'PUBLISHED')
-  );
+  ];
+  if (category) {
+    conditions.push(eq(courses.category, category));
+  }
+  if (level) {
+    conditions.push(eq(courses.level, level));
+  }
+  const whereClause = and(...conditions);
 
   const [rows, countRows] = await Promise.all([
     db
@@ -81,6 +56,7 @@ labRoutes.get('/showcase', async (c) => {
         courseTitle: courses.title,
         courseCategory: courses.category,
         courseLevel: courses.level,
+        builderUserId: users.id,
         builderName: users.name,
         repoUrl: labSubmissions.repoUrl,
         liveUrl: labSubmissions.liveUrl,

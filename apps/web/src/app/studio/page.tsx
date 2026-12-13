@@ -2,6 +2,7 @@ import { canAccessStudio } from '@tool-school/shared';
 import { Button, Card, CardContent, CardHeader, CardTitle } from '@tool-school/ui';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { CreatorActivationCard } from '@/components/creator-activation-card';
 import { StudioDashboardClient } from '@/components/studio-dashboard-client';
 import { apiAuthServerFetch, getServerSession } from '@/lib/api-server';
 import type { StudioAnalyticsResponse, StudioCourseRecord } from '@/lib/api-types';
@@ -14,21 +15,13 @@ export default async function StudioPage() {
 
   if (!canAccessStudio(user)) {
     return (
-      <div className="mx-auto max-w-xl px-4 py-16">
-        <Card>
-          <CardHeader>
-            <CardTitle>Creator Studio Access Restricted</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4 text-sm text-zinc-600 dark:text-zinc-400">
-            <p>
-              Your account role is <span className="font-mono font-medium">{user.role}</span>.
-              Only verified Creators and Admins can access Creator Studio.
-            </p>
-            <Button variant="outline" asChild className="w-fit">
-              <Link href="/courses">Back to Catalog</Link>
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="mx-auto max-w-2xl space-y-4 px-4 py-14 sm:px-6">
+        <CreatorActivationCard />
+        <div>
+          <Button variant="ghost" size="sm" asChild>
+            <Link href="/courses">Back to Catalog</Link>
+          </Button>
+        </div>
       </div>
     );
   }

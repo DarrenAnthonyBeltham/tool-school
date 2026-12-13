@@ -94,6 +94,25 @@ describe('Hono API integration contracts', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ channel: 'EMAIL' })
+      }),
+      app.request('/api/me/become-creator', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acceptedTerms: true })
+      }),
+      app.request('/api/learn/bookmarks'),
+      app.request(
+        '/api/learn/production-api-starter-kit-free-bootcamp/chapters/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/note',
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ isBookmarked: true, contentMd: 'Test note' })
+        }
+      ),
+      app.request('/api/learn/discussions/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body: 'Edited discussion post' })
       })
     ]);
 

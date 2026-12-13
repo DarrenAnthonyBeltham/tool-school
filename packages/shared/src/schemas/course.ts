@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   chapterIndexStatusSchema,
   courseLevelSchema,
+  courseSortSchema,
   courseStatusSchema
 } from '../enums';
 
@@ -17,6 +18,7 @@ export const courseCatalogQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
   category: z.string().trim().max(64).optional(),
   level: courseLevelSchema.optional(),
+  sort: courseSortSchema.optional().default('newest'),
   freeOnly: z
     .enum(['true', 'false'])
     .transform((value) => value === 'true')

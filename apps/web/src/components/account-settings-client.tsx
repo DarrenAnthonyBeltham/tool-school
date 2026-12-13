@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { apiClientFetch, ClientApiError, getPublicApiUrl } from '@/lib/api-client';
+import { CreatorActivationCard } from './creator-activation-card';
 
 export function AccountSettingsClient({ user }: { user: SessionUser }) {
   const router = useRouter();
@@ -228,6 +229,8 @@ export function AccountSettingsClient({ user }: { user: SessionUser }) {
           </form>
         </CardContent>
       </Card>
+
+      {user.role === 'STUDENT' && <CreatorActivationCard redirectToStudio />}
     </div>
   );
 }

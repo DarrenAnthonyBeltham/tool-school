@@ -50,6 +50,13 @@
       "when": 1796969673264,
       "tag": "0006_coupons_and_chapter_qa",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797131546265,
+      "tag": "0007_notes_bookmarks_and_indexes",
+      "breakpoints": true
     }
   ]
 }

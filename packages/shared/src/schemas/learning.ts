@@ -28,6 +28,19 @@ export const updateChapterProgressSchema = z
 
 export type UpdateChapterProgressInput = z.infer<typeof updateChapterProgressSchema>;
 
+export const MAX_CHAPTER_NOTE_CHARS = 50000;
+
+export const upsertChapterNoteSchema = z
+  .object({
+    contentMd: z.string().max(MAX_CHAPTER_NOTE_CHARS).optional(),
+    isBookmarked: z.boolean().optional()
+  })
+  .refine((payload) => Object.keys(payload).length > 0, {
+    message: 'At least one note or bookmark field must be provided'
+  });
+
+export type UpsertChapterNoteInput = z.infer<typeof upsertChapterNoteSchema>;
+
 export const revalidateRequestSchema = z.object({
   tags: z.array(z.string().min(1).max(160)).min(1).max(20)
 });

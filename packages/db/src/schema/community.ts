@@ -232,6 +232,7 @@ export const chapterDiscussions = pgTable(
       table.chapterId,
       desc(table.createdAt)
     ),
-    index('chapter_discussions_course_id_idx').on(table.courseId)
+    index('chapter_discussions_course_id_idx').on(table.courseId),
+    index('chapter_discussions_parent_id_idx').on(table.parentId)
   ]
 );

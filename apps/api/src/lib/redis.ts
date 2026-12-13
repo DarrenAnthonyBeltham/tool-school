@@ -2,14 +2,20 @@ import Redis from 'ioredis';
 import { env } from '../env';
 import { rootLogger } from './logger';
 
+const isTestEnv = env.NODE_ENV === 'test';
+
 export const redis = new Redis(env.REDIS_URL, {
-  maxRetriesPerRequest: 3,
-  enableReadyCheck: true,
-  lazyConnect: false
+  maxRetriesPerRequest: isTestEnv ? 0 : 3,
+  enableReadyCheck: !isTestEnv,
+  enableOfflineQueue: !isTestEnv,
+  lazyConnect: isTestEnv,
+  ...(isTestEnv ? { retryStrategy: () => null } : {})
 });
 
 redis.on('error', (error) => {
-  rootLogger.error({ err: error }, 'redis_connection_error');
+  if (!isTestEnv) {
+    rootLogger.error({ err: error }, 'redis_connection_error');
+  }
 });
 
 export function getEnrollmentCacheKey(userId: string, courseId: string): string {

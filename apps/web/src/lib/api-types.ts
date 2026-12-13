@@ -30,6 +30,7 @@ export interface PublicCourseSummary {
   totalLabMinutes?: number;
   reviewCount?: number;
   averageRating?: number | null;
+  enrolledCount?: number;
   creatorName: string;
   creatorAvatarUrl: string | null;
 }
@@ -52,6 +53,7 @@ export interface CatalogCourseItem {
   totalLabMinutes?: number;
   reviewCount?: number;
   averageRating?: number | null;
+  enrolledCount?: number;
 }
 
 export interface CatalogResponse {
@@ -112,6 +114,9 @@ export interface StudioCourseRecord {
   status: CourseStatus;
   createdAt: string;
   updatedAt: string;
+  chapterCount?: number;
+  labCount?: number;
+  activeEnrollments?: number;
 }
 
 export interface StudioChapterRecord {
@@ -163,7 +168,23 @@ export interface LearnChapterItem {
   canRead: boolean;
   isCompleted: boolean;
   quizScore: number | null;
+  isBookmarked?: boolean;
+  noteMd?: string;
   contentMd: string | null;
+  updatedAt: string;
+}
+
+export interface BookmarkNoteRecord {
+  id: string;
+  courseId: string;
+  courseSlug: string;
+  courseTitle: string;
+  chapterId: string;
+  chapterSlug: string;
+  chapterTitle: string;
+  chapterPosition: number;
+  isBookmarked: boolean;
+  contentMd: string;
   updatedAt: string;
 }
 

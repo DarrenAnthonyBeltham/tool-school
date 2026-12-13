@@ -1,5 +1,9 @@
 import { users } from '@tool-school/db';
-import { AppError, updateAccountProfileSchema } from '@tool-school/shared';
+import {
+  activateCreatorSchema,
+  AppError,
+  updateAccountProfileSchema
+} from '@tool-school/shared';
 import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../env';
@@ -98,4 +102,46 @@ healthRoutes.patch('/api/me', requireAuth, async (c) => {
   }
 
   return c.json({ user: updated[0] });
+});
+
+healthRoutes.post('/api/me/become-creator', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  await parseJsonBody(c, activateCreatorSchema);
+
+  if (user.role === 'CREATOR' || user.role === 'ADMIN') {
+    return c.json({
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        planTier: user.planTier
+      },
+      activated: false
+    });
+  }
+
+  const updated = await db
+    .update(users)
+    .set({
+      role: 'CREATOR',
+      updatedAt: new Date()
+    })
+    .where(eq(users.id, user.id))
+    .returning({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      role: users.role,
+      planTier: users.planTier
+    });
+
+  if (!updated[0]) {
+    throw new AppError('NOT_FOUND', 404, 'User not found');
+  }
+
+  return c.json({
+    user: updated[0],
+    activated: true
+  });
 });

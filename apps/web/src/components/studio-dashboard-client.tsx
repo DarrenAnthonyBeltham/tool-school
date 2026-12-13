@@ -127,7 +127,7 @@ export function StudioDashboardClient({
 
       setCourses((prev) => [response.course, ...prev]);
       setIsOpen(false);
-      router.push(`/studio/courses/${response.course.id}`);
+      router.push(`/studio/courses/${response.course.slug}`);
       router.refresh();
     } catch (error) {
       if (error instanceof ClientApiError) {
@@ -401,13 +401,27 @@ export function StudioDashboardClient({
                       <p className="mt-1 line-clamp-2 text-sm text-zinc-500 dark:text-zinc-400">
                         {course.summary}
                       </p>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-3 font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                        <span>/{course.slug}</span>
+                        {course.chapterCount !== undefined && (
+                          <span>· {course.chapterCount} chapters</span>
+                        )}
+                        {course.labCount !== undefined && course.labCount > 0 && (
+                          <span>· {course.labCount} labs</span>
+                        )}
+                        {course.activeEnrollments !== undefined && (
+                          <span>· {course.activeEnrollments} enrolled</span>
+                        )}
+                      </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Button variant="outline" size="sm" asChild>
-                        <Link href={`/courses/${course.slug}`}>Public page</Link>
-                      </Button>
+                      {course.status === 'PUBLISHED' && (
+                        <Button variant="outline" size="sm" asChild>
+                          <Link href={`/courses/${course.slug}`}>Public page</Link>
+                        </Button>
+                      )}
                       <Button size="sm" asChild>
-                        <Link href={`/studio/courses/${course.id}`}>Open editor</Link>
+                        <Link href={`/studio/courses/${course.slug}`}>Open editor</Link>
                       </Button>
                     </div>
                   </div>

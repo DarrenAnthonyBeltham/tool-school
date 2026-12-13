@@ -1,7 +1,10 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  output: 'standalone',
+  output:
+    process.platform === 'win32' && process.env.NEXT_STANDALONE !== 'true'
+      ? undefined
+      : 'standalone',
   trailingSlash: false,
   transpilePackages: ['@tool-school/shared', '@tool-school/ui'],
   images: {

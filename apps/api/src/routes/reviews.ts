@@ -18,7 +18,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
-import { redis } from '../lib/redis';
+import { enforceFixedWindowRateLimit } from '../lib/rate-limit';
 import { triggerWebRevalidation } from '../lib/revalidate';
 import { parseJsonBody, parseQueryParams, parseUuidParam } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth, requireRole } from '../middleware/auth';
@@ -29,46 +29,14 @@ export const reviewRoutes = new Hono<AppBindings>();
 const AUTO_HIDE_REPORT_THRESHOLD = 5;
 const REVIEW_REPORT_RATE_LIMIT_PER_HOUR = 10;
 const REVIEW_REPORT_WINDOW_SECONDS = 3600;
-const reviewReportRateFallback = new Map<string, { count: number; expiresAt: number }>();
 
 async function assertReviewReportRateLimit(userId: string): Promise<void> {
-  const bucketKey = `ts:reviews:report:rl:${userId}`;
-  try {
-    const count = await redis.incr(bucketKey);
-    if (count === 1) {
-      await redis.expire(bucketKey, REVIEW_REPORT_WINDOW_SECONDS);
-    }
-    if (count > REVIEW_REPORT_RATE_LIMIT_PER_HOUR) {
-      throw new AppError(
-        'RATE_LIMITED',
-        429,
-        'Too many review reports submitted. Please wait before reporting again.'
-      );
-    }
-    return;
-  } catch (error) {
-    if (error instanceof AppError) {
-      throw error;
-    }
-  }
-
-  const now = Date.now();
-  const existing = reviewReportRateFallback.get(bucketKey);
-  if (!existing || existing.expiresAt <= now) {
-    reviewReportRateFallback.set(bucketKey, {
-      count: 1,
-      expiresAt: now + REVIEW_REPORT_WINDOW_SECONDS * 1000
-    });
-    return;
-  }
-  existing.count += 1;
-  if (existing.count > REVIEW_REPORT_RATE_LIMIT_PER_HOUR) {
-    throw new AppError(
-      'RATE_LIMITED',
-      429,
-      'Too many review reports submitted. Please wait before reporting again.'
-    );
-  }
+  await enforceFixedWindowRateLimit({
+    key: `ts:reviews:report:rl:${userId}`,
+    limit: REVIEW_REPORT_RATE_LIMIT_PER_HOUR,
+    windowSeconds: REVIEW_REPORT_WINDOW_SECONDS,
+    message: 'Too many review reports submitted. Please wait before reporting again.'
+  });
 }
 
 async function getViewerReviewEligibility(userId: string, courseId: string, creatorId: string) {

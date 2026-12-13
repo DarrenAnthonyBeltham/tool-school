@@ -9,6 +9,11 @@ import {
   CardHeader,
   CardTitle,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Textarea
 } from '@tool-school/ui';
 import {
@@ -620,16 +625,20 @@ export function AdminModerationClient() {
                   placeholder="LAUNCH20"
                   className="font-mono uppercase"
                 />
-                <select
+                <Select
                   value={promoTypeDraft}
-                  onChange={(event) =>
-                    setPromoTypeDraft(event.target.value === 'FIXED_IDR' ? 'FIXED_IDR' : 'PERCENT')
+                  onValueChange={(value) =>
+                    setPromoTypeDraft(value === 'FIXED_IDR' ? 'FIXED_IDR' : 'PERCENT')
                   }
-                  className="h-9 rounded-lg border border-zinc-200 bg-white px-3 text-xs dark:border-zinc-800 dark:bg-zinc-950"
                 >
-                  <option value="PERCENT">Percent (%)</option>
-                  <option value="FIXED_IDR">Fixed (IDR)</option>
-                </select>
+                  <SelectTrigger aria-label="Discount type" className="text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="PERCENT">Percent (%)</SelectItem>
+                    <SelectItem value="FIXED_IDR">Fixed (IDR)</SelectItem>
+                  </SelectContent>
+                </Select>
                 <Input
                   type="number"
                   required

@@ -1,0 +1,396 @@
+import {
+  courses,
+  creatorPayoutLedger,
+  enrollments,
+  orders,
+  promoCodes,
+  users,
+  type Database
+} from '@tool-school/db';
+import {
+  AppError,
+  isSubscriptionOrderType,
+  resolvePlanTierFromOrder
+} from '@tool-school/shared';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { env } from '../env';
+import { enqueueLifecycleNotification } from '../lib/notifications';
+import { invalidateUserBillingCaches } from '../lib/redis';
+import { buildPublicInvoiceUrl } from '../lib/signed-tokens';
+
+export type DbExecutor = Pick<Database, 'select' | 'insert' | 'update' | 'delete'>;
+
+export interface SettledCourseInfo {
+  orderId: string;
+  userId: string;
+  courseId: string;
+  amountIdr: number;
+  paidAt: Date;
+  courseTitle: string;
+  courseSlug: string;
+  recipientName: string;
+}
+
+export interface SettleOrderResult {
+  transitioned: boolean;
+  userId: string;
+  courseId: string | null;
+  settledCourse: SettledCourseInfo | null;
+}
+
+export async function settlePendingOrderInTx(
+  tx: DbExecutor,
+  params: {
+    order: typeof orders.$inferSelect;
+    providerRef?: string | null;
+    expectedGrossAmountIdr?: number;
+    paidAt?: Date;
+    recipientName?: string;
+  }
+): Promise<SettleOrderResult> {
+  const { order } = params;
+  const paidAt = params.paidAt ?? new Date();
+
+  if (
+    params.expectedGrossAmountIdr !== undefined &&
+    Math.abs(params.expectedGrossAmountIdr - order.amountIdr) > 0.001
+  ) {
+    throw new AppError(
+      'VALIDATION_ERROR',
+      400,
+      `Webhook gross amount (${params.expectedGrossAmountIdr}) does not match order amount (${order.amountIdr})`
+    );
+  }
+
+  const transitioned = await tx
+    .update(orders)
+    .set({
+      status: 'PAID',
+      paidAt,
+      providerRef: params.providerRef ?? order.providerRef
+    })
+    .where(and(eq(orders.id, order.id), eq(orders.status, 'PENDING')))
+    .returning({ id: orders.id });
+
+  if (!transitioned[0]) {
+    return {
+      transitioned: false,
+      userId: order.userId,
+      courseId: order.courseId,
+      settledCourse: null
+    };
+  }
+
+  let settledCourse: SettledCourseInfo | null = null;
+
+  if (order.orderType === 'COURSE_PURCHASE' && order.courseId) {
+    await tx
+      .insert(enrollments)
+      .values({
+        userId: order.userId,
+        courseId: order.courseId,
+        status: 'ACTIVE',
+        enrolledAt: paidAt
+      })
+      .onConflictDoUpdate({
+        target: [enrollments.userId, enrollments.courseId],
+        set: {
+          status: 'ACTIVE',
+          enrolledAt: paidAt
+        }
+      });
+
+    const courseRows = await tx
+      .select({
+        creatorId: courses.creatorId,
+        title: courses.title,
+        slug: courses.slug
+      })
+      .from(courses)
+      .where(eq(courses.id, order.courseId))
+      .limit(1);
+
+    const course = courseRows[0];
+    if (course) {
+      if (order.amountIdr > 0 || order.creatorNetIdr > 0 || order.platformFeeIdr > 0) {
+        await tx
+          .insert(creatorPayoutLedger)
+          .values({
+            creatorId: course.creatorId,
+            orderId: order.id,
+            grossIdr: order.amountIdr,
+            platformFeeIdr: order.platformFeeIdr,
+            netIdr: order.creatorNetIdr
+          })
+          .onConflictDoNothing({ target: creatorPayoutLedger.orderId });
+      }
+
+      let recipientName = params.recipientName;
+      if (!recipientName) {
+        const userRows = await tx
+          .select({ name: users.name })
+          .from(users)
+          .where(eq(users.id, order.userId))
+          .limit(1);
+        recipientName = userRows[0]?.name || 'Learner';
+      }
+
+      settledCourse = {
+        orderId: order.id,
+        userId: order.userId,
+        courseId: order.courseId,
+        amountIdr: order.amountIdr,
+        paidAt,
+        courseTitle: course.title,
+        courseSlug: course.slug,
+        recipientName
+      };
+    }
+  } else if (isSubscriptionOrderType(order.orderType)) {
+    const resolvedTier =
+      resolvePlanTierFromOrder(order.orderType, order.targetPlanTier) ?? 'PRO';
+    const resolvedCycle = order.billingCycle ?? 'MONTHLY';
+    const durationDays = resolvedCycle === 'ANNUAL' ? 365 : 30;
+    const planExpiresAt = new Date(paidAt.getTime() + durationDays * 24 * 60 * 60 * 1000);
+
+    await tx
+      .update(users)
+      .set({
+        planTier: resolvedTier,
+        planBillingCycle: resolvedCycle,
+        planExpiresAt,
+        updatedAt: paidAt
+      })
+      .where(eq(users.id, order.userId));
+  }
+
+  return {
+    transitioned: true,
+    userId: order.userId,
+    courseId: order.courseId,
+    settledCourse
+  };
+}
+
+export async function failOrExpirePendingOrderInTx(
+  tx: DbExecutor,
+  params: {
+    orderId: string;
+    userId?: string;
+    nextStatus: 'FAILED' | 'EXPIRED';
+    providerRef?: string | null;
+    refundPromoUsage?: boolean;
+  }
+): Promise<{ id: string; promoCode: string | null } | null> {
+  const conditions = [eq(orders.id, params.orderId), eq(orders.status, 'PENDING')];
+  if (params.userId) {
+    conditions.push(eq(orders.userId, params.userId));
+  }
+
+  const updated = await tx
+    .update(orders)
+    .set({
+      status: params.nextStatus,
+      ...(params.providerRef !== undefined ? { providerRef: params.providerRef } : {})
+    })
+    .where(and(...conditions))
+    .returning({ id: orders.id, promoCode: orders.promoCode });
+
+  const row = updated[0];
+  if (!row) {
+    return null;
+  }
+
+  if (row.promoCode && (params.refundPromoUsage ?? true)) {
+    await tx
+      .update(promoCodes)
+      .set({ usedCount: sql`greatest(${promoCodes.usedCount} - 1, 0)` })
+      .where(eq(promoCodes.code, row.promoCode));
+  }
+
+  return row;
+}
+
+export async function refundOrderInTx(
+  tx: DbExecutor,
+  params: {
+    order: typeof orders.$inferSelect;
+    providerRef: string;
+    refundedAt?: Date;
+  }
+): Promise<void> {
+  const { order } = params;
+  const refundedAt = params.refundedAt ?? new Date();
+
+  await tx
+    .update(orders)
+    .set({
+      status: 'REFUNDED',
+      providerRef: params.providerRef
+    })
+    .where(eq(orders.id, order.id));
+
+  if (order.orderType === 'COURSE_PURCHASE' && order.courseId) {
+    await tx
+      .update(enrollments)
+      .set({ status: 'REVOKED' })
+      .where(
+        and(eq(enrollments.userId, order.userId), eq(enrollments.courseId, order.courseId))
+      );
+
+    await tx
+      .delete(creatorPayoutLedger)
+      .where(eq(creatorPayoutLedger.orderId, order.id));
+  } else if (isSubscriptionOrderType(order.orderType)) {
+    const otherPaidSubOrders = await tx
+      .select({
+        id: orders.id,
+        paidAt: orders.paidAt,
+        billingCycle: orders.billingCycle
+      })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.userId, order.userId),
+          ne(orders.id, order.id),
+          eq(orders.status, 'PAID'),
+          inArray(orders.orderType, ['AI_PRO_SUBSCRIPTION', 'AI_MAX_SUBSCRIPTION'])
+        )
+      );
+
+    const refundedPaidMs = order.paidAt ? new Date(order.paidAt).getTime() : 0;
+    const hasNewerActiveSubscription = otherPaidSubOrders.some((candidate) => {
+      if (!candidate.paidAt) {
+        return false;
+      }
+      const paidMs = new Date(candidate.paidAt).getTime();
+      const durationMs =
+        (candidate.billingCycle === 'ANNUAL' ? 365 : 30) * 24 * 60 * 60 * 1000;
+      return paidMs >= refundedPaidMs && paidMs + durationMs > refundedAt.getTime();
+    });
+
+    if (!hasNewerActiveSubscription) {
+      await tx
+        .update(users)
+        .set({
+          planTier: 'FREE',
+          planBillingCycle: 'MONTHLY',
+          planExpiresAt: null,
+          updatedAt: refundedAt
+        })
+        .where(eq(users.id, order.userId));
+    }
+  }
+}
+
+export async function runPostSettlementSideEffects(result: SettleOrderResult): Promise<void> {
+  await invalidateUserBillingCaches(result.userId, result.courseId);
+
+  if (!result.transitioned || !result.settledCourse) {
+    return;
+  }
+
+  const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
+  const meta = result.settledCourse;
+  const learnUrl = `${appUrl}/learn/${meta.courseSlug}`;
+  const invoiceUrl = buildPublicInvoiceUrl(meta.orderId);
+
+  await enqueueLifecycleNotification({
+    userId: meta.userId,
+    eventType: 'WELCOME_ENROLLMENT',
+    idempotencyKey: `WELCOME_ENROLLMENT:${meta.orderId}`,
+    subject: `Access Unlocked: ${meta.courseTitle}`,
+    textBody: `Your enrollment in ${meta.courseTitle} is confirmed! Read the chapters, submit the hands-on labs for creator review, and earn your verifiable certificate.`,
+    actionUrl: learnUrl,
+    actionLabel: 'Start Learning',
+    templateParams: [meta.recipientName, meta.courseTitle, learnUrl],
+    receipt: {
+      orderId: meta.orderId,
+      itemTitle: meta.courseTitle,
+      amountIdr: meta.amountIdr,
+      invoiceUrl,
+      paidAt: meta.paidAt.toISOString()
+    }
+  });
+}
+
+export async function checkOrderSettledWithProvider(
+  order: typeof orders.$inferSelect
+): Promise<{ settled: boolean; providerRef: string | null }> {
+  const isSimulatedProvider =
+    order.providerRef?.startsWith('midtrans-sim-') ||
+    order.providerRef?.startsWith('stripe-sim-');
+
+  if (isSimulatedProvider) {
+    return { settled: true, providerRef: order.providerRef };
+  }
+
+  if (
+    order.provider === 'MIDTRANS' &&
+    env.MIDTRANS_SERVER_KEY &&
+    !env.MIDTRANS_SERVER_KEY.includes('replace-me')
+  ) {
+    const midtransBaseUrl = env.MIDTRANS_IS_PRODUCTION
+      ? 'https://api.midtrans.com'
+      : 'https://api.sandbox.midtrans.com';
+    const authHeader = Buffer.from(`${env.MIDTRANS_SERVER_KEY}:`).toString('base64');
+
+    const statusRes = await fetch(`${midtransBaseUrl}/v2/${order.id}/status`, {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Basic ${authHeader}`
+      }
+    });
+
+    if (statusRes.ok) {
+      const payload = (await statusRes.json()) as {
+        transaction_status?: string;
+        fraud_status?: string;
+        transaction_id?: string;
+      };
+      const isSettled =
+        payload.transaction_status === 'settlement' ||
+        (payload.transaction_status === 'capture' && payload.fraud_status !== 'challenge');
+
+      if (isSettled) {
+        return {
+          settled: true,
+          providerRef: payload.transaction_id ?? order.providerRef
+        };
+      }
+    }
+    return { settled: false, providerRef: order.providerRef };
+  }
+
+  if (
+    order.provider === 'STRIPE' &&
+    order.providerRef?.startsWith('cs_') &&
+    env.STRIPE_SECRET_KEY &&
+    !env.STRIPE_SECRET_KEY.includes('replace-me')
+  ) {
+    const sessionRes = await fetch(
+      `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(order.providerRef)}`,
+      {
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`
+        }
+      }
+    );
+
+    if (sessionRes.ok) {
+      const payload = (await sessionRes.json()) as {
+        id?: string;
+        payment_status?: string;
+      };
+      if (payload.payment_status === 'paid') {
+        return {
+          settled: true,
+          providerRef: payload.id ?? order.providerRef
+        };
+      }
+    }
+  }
+
+  return { settled: false, providerRef: order.providerRef };
+}

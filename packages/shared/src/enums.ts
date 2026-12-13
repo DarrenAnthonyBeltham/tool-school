@@ -34,6 +34,16 @@ export const COURSE_LEVELS = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const;
 export const courseLevelSchema = z.enum(COURSE_LEVELS);
 export type CourseLevel = z.infer<typeof courseLevelSchema>;
 
+export const COURSE_SORT_OPTIONS = [
+  'newest',
+  'popular',
+  'rating',
+  'price_asc',
+  'price_desc'
+] as const;
+export const courseSortSchema = z.enum(COURSE_SORT_OPTIONS);
+export type CourseSortOption = z.infer<typeof courseSortSchema>;
+
 export const COURSE_STATUSES = ['DRAFT', 'PUBLISHED', 'ARCHIVED'] as const;
 export const courseStatusSchema = z.enum(COURSE_STATUSES);
 export type CourseStatus = z.infer<typeof courseStatusSchema>;

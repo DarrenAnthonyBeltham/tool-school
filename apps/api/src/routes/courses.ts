@@ -1,11 +1,19 @@
-import { chapters, courseLabs, courseReviews, courses, enrollments, users } from '@tool-school/db';
+import {
+  chapters,
+  courseLabs,
+  courseReviews,
+  courses,
+  enrollments,
+  users
+} from '@tool-school/db';
 import {
   AppError,
   canReadChapter,
   COURSE_CATEGORIES,
-  courseCatalogQuerySchema
+  courseCatalogQuerySchema,
+  type CourseSortOption
 } from '@tool-school/shared';
-import { and, asc, desc, eq, ilike, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, lte, or, sql, type SQL } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
@@ -42,6 +50,65 @@ courseRoutes.get('/', async (c) => {
   const whereClause = and(...conditions);
   const offset = (query.page - 1) * query.limit;
 
+  const chapterAgg = db
+    .select({
+      courseId: chapters.courseId,
+      chapterCount: sql<number>`count(*)::int`.as('chapter_count')
+    })
+    .from(chapters)
+    .groupBy(chapters.courseId)
+    .as('catalog_ch_agg');
+
+  const labAgg = db
+    .select({
+      courseId: courseLabs.courseId,
+      labCount: sql<number>`count(*)::int`.as('lab_count'),
+      totalLabMinutes:
+        sql<number>`coalesce(sum(${courseLabs.estimatedMinutes}), 0)::int`.as(
+          'total_lab_minutes'
+        )
+    })
+    .from(courseLabs)
+    .groupBy(courseLabs.courseId)
+    .as('catalog_lab_agg');
+
+  const reviewAgg = db
+    .select({
+      courseId: courseReviews.courseId,
+      reviewCount: sql<number>`count(*)::int`.as('review_count'),
+      averageRating:
+        sql<number | null>`round(avg(${courseReviews.rating})::numeric, 2)::float8`.as(
+          'avg_rating'
+        )
+    })
+    .from(courseReviews)
+    .where(eq(courseReviews.isHidden, false))
+    .groupBy(courseReviews.courseId)
+    .as('catalog_rev_agg');
+
+  const enrollAgg = db
+    .select({
+      courseId: enrollments.courseId,
+      enrolledCount: sql<number>`count(*)::int`.as('enrolled_count')
+    })
+    .from(enrollments)
+    .where(eq(enrollments.status, 'ACTIVE'))
+    .groupBy(enrollments.courseId)
+    .as('catalog_enroll_agg');
+
+  const enrolledCountExpr = sql<number>`coalesce(${enrollAgg.enrolledCount}, 0)::int`;
+  const reviewCountExpr = sql<number>`coalesce(${reviewAgg.reviewCount}, 0)::int`;
+  const avgRatingSortExpr = sql`coalesce(${reviewAgg.averageRating}, 0)`;
+
+  const sortOrderMap: Record<CourseSortOption, SQL[]> = {
+    newest: [desc(courses.createdAt)],
+    popular: [desc(enrolledCountExpr), desc(courses.createdAt)],
+    rating: [desc(avgRatingSortExpr), desc(reviewCountExpr), desc(courses.createdAt)],
+    price_asc: [asc(courses.priceIdr), desc(courses.createdAt)],
+    price_desc: [desc(courses.priceIdr), desc(courses.createdAt)]
+  };
+  const orderByClauses = sortOrderMap[query.sort ?? 'newest'];
+
   const [items, countRows, categoryRows] = await Promise.all([
     db
       .select({
@@ -57,16 +124,21 @@ courseRoutes.get('/', async (c) => {
         createdAt: courses.createdAt,
         creatorName: users.name,
         creatorAvatarUrl: users.avatarUrl,
-        chapterCount: sql<number>`(select count(*)::int from ${chapters} where ${chapters.courseId} = ${courses.id})`,
-        labCount: sql<number>`(select count(*)::int from ${courseLabs} where ${courseLabs.courseId} = ${courses.id})`,
-        totalLabMinutes: sql<number>`(select coalesce(sum(${courseLabs.estimatedMinutes}), 0)::int from ${courseLabs} where ${courseLabs.courseId} = ${courses.id})`,
-        reviewCount: sql<number>`(select count(*)::int from ${courseReviews} where ${courseReviews.courseId} = ${courses.id} and ${courseReviews.isHidden} = false)`,
-        averageRating: sql<number | null>`(select round(avg(${courseReviews.rating})::numeric, 2)::float8 from ${courseReviews} where ${courseReviews.courseId} = ${courses.id} and ${courseReviews.isHidden} = false)`
+        chapterCount: sql<number>`coalesce(${chapterAgg.chapterCount}, 0)::int`,
+        labCount: sql<number>`coalesce(${labAgg.labCount}, 0)::int`,
+        totalLabMinutes: sql<number>`coalesce(${labAgg.totalLabMinutes}, 0)::int`,
+        reviewCount: reviewCountExpr,
+        averageRating: reviewAgg.averageRating,
+        enrolledCount: enrolledCountExpr
       })
       .from(courses)
       .innerJoin(users, eq(courses.creatorId, users.id))
+      .leftJoin(chapterAgg, eq(chapterAgg.courseId, courses.id))
+      .leftJoin(labAgg, eq(labAgg.courseId, courses.id))
+      .leftJoin(reviewAgg, eq(reviewAgg.courseId, courses.id))
+      .leftJoin(enrollAgg, eq(enrollAgg.courseId, courses.id))
       .where(whereClause)
-      .orderBy(desc(courses.createdAt))
+      .orderBy(...orderByClauses)
       .limit(query.limit)
       .offset(offset),
     db

@@ -5,6 +5,7 @@ import {
   chapters,
   courseLabs,
   courses,
+  enrollments,
   labSubmissions,
   users
 } from '@tool-school/db';
@@ -13,14 +14,14 @@ import {
   claimCertificateSchema,
   updateCertificateVisibilitySchema
 } from '@tool-school/shared';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../env';
 import { generateCertificatePdfBuffer } from '../lib/certificate-pdf';
 import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
 import { enqueueLifecycleNotification } from '../lib/notifications';
-import { redis } from '../lib/redis';
+import { enforceFixedWindowRateLimit, extractClientIp } from '../lib/rate-limit';
 import { parseJsonBody, parseUuidParam } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
 import type { AppBindings } from '../types';
@@ -29,55 +30,18 @@ export const certificateRoutes = new Hono<AppBindings>();
 
 const PUBLIC_CERT_LOOKUP_LIMIT_PER_MIN = 60;
 const PUBLIC_CERT_PDF_LIMIT_PER_MIN = 15;
-const fallbackIpBuckets = new Map<string, { count: number; resetAt: number }>();
-
-function extractClientIp(headers: Headers): string {
-  const forwarded = headers.get('x-forwarded-for');
-  if (forwarded) {
-    return forwarded.split(',')[0]?.trim() || 'unknown';
-  }
-  return headers.get('x-real-ip')?.trim() || 'local';
-}
 
 async function enforcePublicCertRateLimit(
   bucket: 'lookup' | 'pdf',
   ip: string,
   limitPerMin: number
 ): Promise<void> {
-  const key = `ts:cert:rl:${bucket}:${ip}`;
-  try {
-    const count = await redis.incr(key);
-    if (count === 1) {
-      await redis.expire(key, 60);
-    }
-    if (count > limitPerMin) {
-      throw new AppError(
-        'RATE_LIMITED',
-        429,
-        'Too many certificate requests from this IP. Please retry in a minute.'
-      );
-    }
-    return;
-  } catch (error) {
-    if (error instanceof AppError) {
-      throw error;
-    }
-  }
-
-  const now = Date.now();
-  const entry = fallbackIpBuckets.get(key);
-  if (!entry || entry.resetAt <= now) {
-    fallbackIpBuckets.set(key, { count: 1, resetAt: now + 60_000 });
-    return;
-  }
-  entry.count += 1;
-  if (entry.count > limitPerMin) {
-    throw new AppError(
-      'RATE_LIMITED',
-      429,
-      'Too many certificate requests from this IP. Please retry in a minute.'
-    );
-  }
+  await enforceFixedWindowRateLimit({
+    key: `ts:cert:rl:${bucket}:${ip}`,
+    limit: limitPerMin,
+    windowSeconds: 60,
+    message: 'Too many certificate requests from this IP. Please retry in a minute.'
+  });
 }
 
 function generateCertificateCode(now = new Date()): string {
@@ -124,6 +88,7 @@ certificateRoutes.get('/portfolio/:userId', async (c) => {
     .select({
       id: users.id,
       name: users.name,
+      role: users.role,
       createdAt: users.createdAt
     })
     .from(users)
@@ -135,7 +100,35 @@ certificateRoutes.get('/portfolio/:userId', async (c) => {
     throw new AppError('NOT_FOUND', 404, 'Learner portfolio not found');
   }
 
-  const [publicCertificates, showcasedLabs] = await Promise.all([
+  const chapterAgg = db
+    .select({
+      courseId: chapters.courseId,
+      chapterCount: sql<number>`count(*)::int`.as('chapter_count')
+    })
+    .from(chapters)
+    .groupBy(chapters.courseId)
+    .as('pf_ch_agg');
+
+  const labAgg = db
+    .select({
+      courseId: courseLabs.courseId,
+      labCount: sql<number>`count(*)::int`.as('lab_count')
+    })
+    .from(courseLabs)
+    .groupBy(courseLabs.courseId)
+    .as('pf_lab_agg');
+
+  const enrollAgg = db
+    .select({
+      courseId: enrollments.courseId,
+      enrolledCount: sql<number>`count(*)::int`.as('enrolled_count')
+    })
+    .from(enrollments)
+    .where(eq(enrollments.status, 'ACTIVE'))
+    .groupBy(enrollments.courseId)
+    .as('pf_enr_agg');
+
+  const [publicCertificates, showcasedLabs, authoredCourses] = await Promise.all([
     db
       .select({
         id: certificates.id,
@@ -177,17 +170,38 @@ certificateRoutes.get('/portfolio/:userId', async (c) => {
           eq(courses.status, 'PUBLISHED')
         )
       )
-      .orderBy(desc(labSubmissions.reviewedAt))
+      .orderBy(desc(labSubmissions.reviewedAt)),
+    db
+      .select({
+        id: courses.id,
+        slug: courses.slug,
+        title: courses.title,
+        summary: courses.summary,
+        category: courses.category,
+        level: courses.level,
+        priceIdr: courses.priceIdr,
+        chapterCount: sql<number>`coalesce(${chapterAgg.chapterCount}, 0)::int`,
+        labCount: sql<number>`coalesce(${labAgg.labCount}, 0)::int`,
+        enrolledCount: sql<number>`coalesce(${enrollAgg.enrolledCount}, 0)::int`
+      })
+      .from(courses)
+      .leftJoin(chapterAgg, eq(chapterAgg.courseId, courses.id))
+      .leftJoin(labAgg, eq(labAgg.courseId, courses.id))
+      .leftJoin(enrollAgg, eq(enrollAgg.courseId, courses.id))
+      .where(and(eq(courses.creatorId, userId), eq(courses.status, 'PUBLISHED')))
+      .orderBy(desc(courses.createdAt))
   ]);
 
   return c.json({
     profile: {
       id: profile.id,
       name: profile.name,
+      role: profile.role,
       memberSince: profile.createdAt.toISOString()
     },
     certificates: publicCertificates,
-    showcasedLabs
+    showcasedLabs,
+    authoredCourses
   });
 });
 

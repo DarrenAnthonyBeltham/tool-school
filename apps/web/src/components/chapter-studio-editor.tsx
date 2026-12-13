@@ -5,6 +5,11 @@ import {
   Badge,
   Button,
   Card,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
   Input,
   Switch,
   Tabs,
@@ -23,14 +28,16 @@ import {
   RefreshCw,
   Save,
   Trash2,
-  Upload
+  Upload,
+  X
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { apiClientFetch, ClientApiError } from '@/lib/api-client';
 import type { StudioChapterRecord, StudioCourseRecord } from '@/lib/api-types';
 import { getIndexStatusVariant } from '@/lib/format';
+import { CourseSettingsDialog } from './course-settings-dialog';
 import { MarkdownRenderer } from './markdown-renderer';
 import { StudioLabsManager } from './studio-labs-manager';
 
@@ -57,6 +64,17 @@ export function ChapterStudioEditor({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingPdf, setIsUploadingPdf] = useState(false);
+  const [pendingDeleteChapter, setPendingDeleteChapter] =
+    useState<StudioChapterRecord | null>(null);
+  const [isDeletingChapter, setIsDeletingChapter] = useState(false);
+
+  const isDirty = Boolean(
+    selectedChapter &&
+      (title !== selectedChapter.title ||
+        slug !== selectedChapter.slug ||
+        contentMd !== selectedChapter.contentMd ||
+        isFreePreview !== selectedChapter.isFreePreview)
+  );
 
   const hasIndexingChapters = chapters.some((item) => item.indexStatus === 'INDEXING');
 
@@ -192,6 +210,7 @@ export function ChapterStudioEditor({
   }
 
   async function handleDeleteChapter(chapterId: string) {
+    setIsDeletingChapter(true);
     setErrorMessage(null);
     try {
       await apiClientFetch(`/api/studio/courses/${course.id}/chapters/${chapterId}`, {
@@ -199,15 +218,58 @@ export function ChapterStudioEditor({
       });
       const remaining = chapters.filter((item) => item.id !== chapterId);
       setChapters(remaining);
-      const fallback = remaining[0];
-      if (fallback) {
-        selectChapter(fallback);
-      } else {
-        setSelectedId(null);
+      setPendingDeleteChapter(null);
+      if (selectedId === chapterId) {
+        const fallback = remaining[0];
+        if (fallback) {
+          selectChapter(fallback);
+        } else {
+          setSelectedId(null);
+        }
       }
       setStatusMessage('Chapter deleted.');
     } catch (error) {
-      setErrorMessage(error instanceof ClientApiError ? error.message : 'Failed to delete chapter.');
+      setErrorMessage(
+        error instanceof ClientApiError ? error.message : 'Failed to delete chapter.'
+      );
+    } finally {
+      setIsDeletingChapter(false);
+    }
+  }
+
+  async function handleRemovePdf() {
+    if (!selectedChapter?.pdfKey) {
+      return;
+    }
+    setIsSaving(true);
+    setErrorMessage(null);
+    try {
+      const updated = await apiClientFetch<{ chapter: StudioChapterRecord }>(
+        `/api/studio/courses/${course.id}/chapters/${selectedChapter.id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ pdfKey: null })
+        }
+      );
+      setChapters((prev) =>
+        prev.map((item) => (item.id === updated.chapter.id ? updated.chapter : item))
+      );
+      setStatusMessage('Detached PDF and queued chapter for RAG re-indexing.');
+    } catch (error) {
+      setErrorMessage(
+        error instanceof ClientApiError ? error.message : 'Unable to detach PDF.'
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  function handleEditorKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      if (!isSaving && selectedChapter) {
+        void handleSaveChapter();
+      }
     }
   }
 
@@ -326,7 +388,14 @@ export function ChapterStudioEditor({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <CourseSettingsDialog
+            course={course}
+            onCourseUpdated={(updated) => {
+              setCourse(updated);
+              setStatusMessage('Course settings updated.');
+            }}
+          />
           <Button variant="outline" size="sm" asChild>
             <Link href={previewHref}>Preview Reader</Link>
           </Button>
@@ -477,7 +546,7 @@ export function ChapterStudioEditor({
                         variant="ghost"
                         size="icon"
                         className="h-6 w-6 text-rose-600"
-                        onClick={() => void handleDeleteChapter(chapter.id)}
+                        onClick={() => setPendingDeleteChapter(chapter)}
                         aria-label="Delete chapter"
                       >
                         <Trash2 className="h-3 w-3" />
@@ -537,11 +606,23 @@ export function ChapterStudioEditor({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
+                  {isDirty && <Badge variant="neutral">Unsaved edits</Badge>}
                   {selectedChapter.pdfKey && (
-                    <Badge variant="success">
-                      <FileText className="h-3 w-3" />
-                      PDF Attached
-                    </Badge>
+                    <span className="inline-flex items-center gap-1">
+                      <Badge variant="success">
+                        <FileText className="h-3 w-3" />
+                        PDF Attached
+                      </Badge>
+                      <button
+                        type="button"
+                        aria-label="Detach PDF from chapter"
+                        disabled={isSaving}
+                        onClick={() => void handleRemovePdf()}
+                        className="cursor-pointer rounded p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-rose-600 dark:hover:bg-zinc-800 dark:hover:text-rose-400"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </span>
                   )}
                   <Button
                     type="button"
@@ -586,6 +667,7 @@ export function ChapterStudioEditor({
                     <div className="grid gap-4 xl:grid-cols-2">
                       <Textarea
                         value={contentMd}
+                        onKeyDown={handleEditorKeyDown}
                         onChange={(event) => setContentMd(event.target.value)}
                         className="min-h-120 font-mono text-xs leading-relaxed"
                       />
@@ -598,6 +680,7 @@ export function ChapterStudioEditor({
                   <TabsContent value="write">
                     <Textarea
                       value={contentMd}
+                      onKeyDown={handleEditorKeyDown}
                       onChange={(event) => setContentMd(event.target.value)}
                       className="min-h-130 font-mono text-xs leading-relaxed"
                     />
@@ -616,6 +699,51 @@ export function ChapterStudioEditor({
       </div>
       </>
       )}
+
+      <Dialog
+        open={Boolean(pendingDeleteChapter)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPendingDeleteChapter(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete chapter?</DialogTitle>
+            <DialogDescription>
+              This permanently removes{' '}
+              <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                {pendingDeleteChapter?.title}
+              </span>{' '}
+              along with its AI vector chunks, Q&amp;A thread, and learner progress records.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setPendingDeleteChapter(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isDeletingChapter || !pendingDeleteChapter}
+              onClick={() =>
+                pendingDeleteChapter
+                  ? void handleDeleteChapter(pendingDeleteChapter.id)
+                  : undefined
+              }
+              className="bg-rose-600 text-white hover:bg-rose-700"
+            >
+              {isDeletingChapter ? 'Deleting...' : 'Delete Permanently'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

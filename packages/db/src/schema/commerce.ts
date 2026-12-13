@@ -43,7 +43,10 @@ export const orders = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     paidAt: timestamp('paid_at', { withTimezone: true })
   },
-  (table) => [index('orders_user_id_created_at_idx').on(table.userId, desc(table.createdAt))]
+  (table) => [
+    index('orders_user_id_created_at_idx').on(table.userId, desc(table.createdAt)),
+    index('orders_course_id_status_idx').on(table.courseId, table.status)
+  ]
 );
 
 export const creatorPayoutLedger = pgTable(

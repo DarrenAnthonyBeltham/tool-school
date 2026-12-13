@@ -105,7 +105,10 @@ export const enrollments = pgTable(
     status: enrollmentStatusEnum('status').notNull().default('ACTIVE'),
     enrolledAt: timestamp('enrolled_at', { withTimezone: true }).notNull().defaultNow()
   },
-  (table) => [uniqueIndex('enrollments_user_id_course_id_uniq').on(table.userId, table.courseId)]
+  (table) => [
+    uniqueIndex('enrollments_user_id_course_id_uniq').on(table.userId, table.courseId),
+    index('enrollments_course_id_status_idx').on(table.courseId, table.status)
+  ]
 );
 
 export const chapterProgress = pgTable(
@@ -123,6 +126,35 @@ export const chapterProgress = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
   },
   (table) => [
-    uniqueIndex('chapter_progress_user_id_chapter_id_uniq').on(table.userId, table.chapterId)
+    uniqueIndex('chapter_progress_user_id_chapter_id_uniq').on(table.userId, table.chapterId),
+    index('chapter_progress_chapter_id_idx').on(table.chapterId)
+  ]
+);
+
+export const chapterNotes = pgTable(
+  'chapter_notes',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    courseId: uuid('course_id')
+      .notNull()
+      .references(() => courses.id, { onDelete: 'cascade' }),
+    chapterId: uuid('chapter_id')
+      .notNull()
+      .references(() => chapters.id, { onDelete: 'cascade' }),
+    contentMd: text('content_md').notNull().default(''),
+    isBookmarked: boolean('is_bookmarked').notNull().default(false),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex('chapter_notes_user_id_chapter_id_uniq').on(table.userId, table.chapterId),
+    index('chapter_notes_user_id_bookmarked_idx').on(
+      table.userId,
+      table.isBookmarked,
+      desc(table.updatedAt)
+    ),
+    index('chapter_notes_course_id_idx').on(table.courseId)
   ]
 );
