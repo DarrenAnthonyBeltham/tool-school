@@ -18,7 +18,11 @@ const envSchema = z.object({
   REQUIRE_WORKER_HEARTBEAT: booleanStringSchema.default(false),
   NEXT_PUBLIC_APP_URL: z.string().url().default('http://localhost:3000'),
   REVALIDATE_SECRET: z.string().min(16).default('dev-revalidate-secret-change-me'),
+  RAG_REINDEX_SECRET: z.string().min(16).optional(),
   DATABASE_URL: z.string().min(1),
+  DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(15),
+  DB_QUERY_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(20000),
+  DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(15000),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
   BETTER_AUTH_SECRET: z.string().min(16),
   BETTER_AUTH_URL: z.string().url().default('http://localhost:4000'),
@@ -33,6 +37,8 @@ const envSchema = z.object({
   OPENROUTER_API_KEY: z.string().default('replace-with-openrouter-api-key'),
   OPENROUTER_CHAT_MODEL: z.string().default('google/gemini-2.5-flash'),
   OPENROUTER_MAX_CHAT_MODEL: z.string().default('openai/gpt-4o'),
+  OPENROUTER_FALLBACK_CHAT_MODEL: z.string().optional(),
+  OPENROUTER_TITLE_MODEL: z.string().optional(),
   OPENROUTER_QUIZ_MODEL: z.string().default('openai/gpt-4o-mini'),
   OPENROUTER_EMBEDDING_MODEL: z.string().default('openai/text-embedding-3-small'),
   OPENROUTER_MODEL_PRICING_JSON: z.string().optional(),
@@ -61,6 +67,7 @@ const envSchema = z.object({
     .int()
     .min(1)
     .default(PLAN_DEFAULTS.freeRateLimitPerMinute),
+  AI_CIRCUIT_BREAKER_MONTHLY_USD_CAP: z.coerce.number().positive().optional(),
   PAYMENT_PROVIDER: z.enum(['MIDTRANS', 'STRIPE']).default('MIDTRANS'),
   MIDTRANS_SERVER_KEY: z.string().min(1).default('SB-Mid-server-replace-me'),
   MIDTRANS_CLIENT_KEY: z.string().min(1).default('SB-Mid-client-replace-me'),
@@ -103,14 +110,77 @@ const envSchema = z.object({
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info')
+}).superRefine((data, ctx) => {
+  if (data.NODE_ENV !== 'production') {
+    return;
+  }
+
+  if (
+    data.BETTER_AUTH_SECRET.length < 32 ||
+    /dev-|replace-me|change-me/i.test(data.BETTER_AUTH_SECRET)
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['BETTER_AUTH_SECRET'],
+      message:
+        'BETTER_AUTH_SECRET must be at least 32 characters and not use a placeholder value in production'
+    });
+  }
+
+  if (
+    data.REVALIDATE_SECRET === 'dev-revalidate-secret-change-me' ||
+    /replace-me/i.test(data.REVALIDATE_SECRET)
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['REVALIDATE_SECRET'],
+      message: 'REVALIDATE_SECRET must not use a default or placeholder value in production'
+    });
+  }
+
+  if (
+    data.S3_SECRET_ACCESS_KEY === 'minioadmin_dev_password' ||
+    data.S3_SECRET_ACCESS_KEY === 'minioadmin_prod_password'
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['S3_SECRET_ACCESS_KEY'],
+      message: 'S3_SECRET_ACCESS_KEY must not use a default password in production'
+    });
+  }
+
+  if (data.MIDTRANS_IS_PRODUCTION && /replace-me/i.test(data.MIDTRANS_SERVER_KEY)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['MIDTRANS_SERVER_KEY'],
+      message: 'MIDTRANS_SERVER_KEY must be configured when MIDTRANS_IS_PRODUCTION is true'
+    });
+  }
+
+  if (data.PAYMENT_PROVIDER === 'STRIPE') {
+    if (/replace-me/i.test(data.STRIPE_SECRET_KEY)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['STRIPE_SECRET_KEY'],
+        message: 'STRIPE_SECRET_KEY must be configured when PAYMENT_PROVIDER is STRIPE'
+      });
+    }
+    if (/replace-me/i.test(data.STRIPE_WEBHOOK_SECRET)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['STRIPE_WEBHOOK_SECRET'],
+        message: 'STRIPE_WEBHOOK_SECRET must be configured when PAYMENT_PROVIDER is STRIPE'
+      });
+    }
+  }
 });
 
 export type ApiEnv = z.infer<typeof envSchema>;
 
-export function loadEnv(): ApiEnv {
+export function loadEnv(source: NodeJS.ProcessEnv = process.env): ApiEnv {
   const parsed = envSchema.safeParse({
-    ...process.env,
-    API_PORT: process.env.PORT ?? process.env.API_PORT
+    ...source,
+    API_PORT: source.PORT ?? source.API_PORT
   });
 
   if (!parsed.success) {

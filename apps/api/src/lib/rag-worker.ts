@@ -14,18 +14,19 @@ import { captureApiException } from './sentry';
 const workerLogger = rootLogger.child({ process: 'rag-worker' });
 
 async function processIndexChapterJob(job: Job<IndexChapterJobData>): Promise<void> {
-  const { courseId, chapterId, courseSlug } = job.data;
+  const { courseId, chapterId, courseSlug, force } = job.data;
   const startedAt = Date.now();
 
   workerLogger.info(
-    { jobId: job.id, courseId, chapterId, attempt: job.attemptsMade + 1 },
+    { jobId: job.id, courseId, chapterId, force: Boolean(force), attempt: job.attemptsMade + 1 },
     'index_chapter_job_started'
   );
 
   const result = await indexChapterById({
     chapterId,
     courseId,
-    courseSlug
+    courseSlug,
+    force
   });
 
   if (!result.indexed) {
@@ -38,7 +39,10 @@ async function processIndexChapterJob(job: Job<IndexChapterJobData>): Promise<vo
       jobId: job.id,
       courseId,
       chapterId,
+      skipped: result.skipped,
       chunkCount: result.chunkCount,
+      embeddedCount: result.embeddedCount,
+      reusedCount: result.reusedCount,
       durationMs: Date.now() - startedAt
     },
     'index_chapter_job_completed'
@@ -51,7 +55,7 @@ export function createRagWorker(): Worker<IndexChapterJobData> {
     processIndexChapterJob,
     {
       connection: bullMqConnection,
-      concurrency: 2
+      concurrency: 3
     }
   );
 

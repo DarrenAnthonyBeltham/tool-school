@@ -1,10 +1,19 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 1g
+    pids_limit: 256
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-toolschool}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-toolschool_prod_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       POSTGRES_DB: ${POSTGRES_DB:-toolschool}
     volumes:
       - postgres_prod_data:/var/lib/postgresql/data
@@ -17,7 +26,10 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: redis-server --appendonly yes
+    logging: *default-logging
+    mem_limit: 640m
+    pids_limit: 128
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
     volumes:
       - redis_prod_data:/data
     healthcheck:
@@ -27,33 +39,46 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:latest
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 512m
+    pids_limit: 128
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:-minioadmin_prod_password}
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID is required}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY is required}
     volumes:
       - minio_prod_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
   api:
     build:
       context: .
       dockerfile: docker/api.Dockerfile
     restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 768m
+    pids_limit: 256
     env_file:
       - .env
     environment:
       NODE_ENV: production
       API_PORT: 4000
       REQUIRE_WORKER_HEARTBEAT: ${REQUIRE_WORKER_HEARTBEAT:-true}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-toolschool}:${POSTGRES_PASSWORD:-toolschool_prod_password}@postgres:5432/${POSTGRES_DB:-toolschool}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-toolschool}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-toolschool}
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://minio:9000
     depends_on:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:4000/health/ready || exit 1"]
@@ -66,12 +91,15 @@ services:
       context: .
       dockerfile: docker/api.Dockerfile
     restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 768m
+    pids_limit: 256
     command: ["pnpm", "--filter", "@tool-school/api", "worker:start"]
     env_file:
       - .env
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER:-toolschool}:${POSTGRES_PASSWORD:-toolschool_prod_password}@postgres:5432/${POSTGRES_DB:-toolschool}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-toolschool}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-toolschool}
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://minio:9000
     depends_on:
@@ -79,6 +107,17 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "const net=require('node:net');const s=net.connect(6379,'redis',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),3000)"
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   web:
     build:
@@ -89,6 +128,9 @@ services:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost}
         NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
     restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 768m
+    pids_limit: 256
     env_file:
       - .env
     environment:
@@ -97,10 +139,18 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
 
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 256m
+    pids_limit: 128
     ports:
       - "80:80"
       - "443:443"

@@ -1,5 +1,5 @@
 import { formatCourseCategoriesList } from '@tool-school/shared';
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import Script from 'next/script';
 import type { ReactNode } from 'react';
@@ -11,14 +11,25 @@ import './globals.css';
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ['latin'],
   variable: '--font-plus-jakarta-sans',
-  display: 'swap'
+  display: 'swap',
+  preload: true
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
   variable: '--font-jetbrains-mono',
-  display: 'swap'
+  display: 'swap',
+  preload: false
 });
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#fafafa' },
+    { media: '(prefers-color-scheme: dark)', color: '#09090b' }
+  ]
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'),
@@ -29,11 +40,29 @@ export const metadata: Metadata = {
   description: `Learn ${formatCourseCategoriesList()} with course-scoped AI tutoring.`
 };
 
+function getOrigin(urlString: string | undefined): string | null {
+  if (!urlString?.trim()) {
+    return null;
+  }
+  try {
+    return new URL(urlString.trim()).origin;
+  } catch {
+    return null;
+  }
+}
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   const plausibleDomain = process.env.NEXT_PUBLIC_PLAUSIBLE_DOMAIN?.trim();
   const plausibleScriptUrl =
     process.env.NEXT_PUBLIC_PLAUSIBLE_SCRIPT_URL?.trim() ||
     'https://plausible.io/js/script.tagged-events.js';
+  const appOrigin = getOrigin(process.env.NEXT_PUBLIC_APP_URL) ?? 'http://localhost:3000';
+  const apiOrigin = getOrigin(process.env.NEXT_PUBLIC_API_URL);
+  const plausibleOrigin = plausibleDomain ? getOrigin(plausibleScriptUrl) : null;
+  const shouldPreconnectApi = Boolean(apiOrigin && apiOrigin !== appOrigin);
+  const shouldPreconnectPlausible = Boolean(
+    plausibleOrigin && plausibleOrigin !== appOrigin && plausibleOrigin !== apiOrigin
+  );
 
   return (
     <html
@@ -41,6 +70,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       suppressHydrationWarning
       className={`${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
     >
+      <head>
+        {shouldPreconnectApi && apiOrigin && (
+          <link rel="preconnect" href={apiOrigin} crossOrigin="anonymous" />
+        )}
+        {shouldPreconnectPlausible && plausibleOrigin && (
+          <link rel="preconnect" href={plausibleOrigin} crossOrigin="anonymous" />
+        )}
+      </head>
       <body className="flex min-h-screen flex-col font-sans antialiased">
         {plausibleDomain && (
           <Script

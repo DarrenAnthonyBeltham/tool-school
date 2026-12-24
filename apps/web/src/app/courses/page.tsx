@@ -55,9 +55,11 @@ export default async function CoursesCatalogPage({
 
   const [payload, freePayload] = await Promise.all([
     apiPublicServerFetch<CoursesApiResponse>(`/api/courses?${apiParams.toString()}`, {
+      revalidate: 60,
       tags: ['courses']
     }).catch(() => null),
     apiPublicServerFetch<CoursesApiResponse>('/api/courses?freeOnly=true&limit=1', {
+      revalidate: 60,
       tags: ['courses']
     }).catch(() => null)
   ]);

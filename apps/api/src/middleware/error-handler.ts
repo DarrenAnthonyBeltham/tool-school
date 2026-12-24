@@ -21,6 +21,17 @@ export const errorHandler: ErrorHandler<AppBindings> = (err, c) => {
       logger.warn({ code: err.code, message: err.message }, 'application_error_4xx');
     }
 
+    if (
+      err.code === 'RATE_LIMITED' &&
+      typeof err.details?.retryAfterSec === 'number' &&
+      Number.isFinite(err.details.retryAfterSec)
+    ) {
+      c.header(
+        'Retry-After',
+        String(Math.max(1, Math.ceil(err.details.retryAfterSec)))
+      );
+    }
+
     return c.json(
       {
         error: {

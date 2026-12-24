@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  chapterChunkTypeSchema,
   chapterIndexStatusSchema,
   courseLevelSchema,
   courseSortSchema,
@@ -95,7 +96,9 @@ export const uuidParamSchema = z.string().uuid();
 export const chapterMetadataSchema = z.object({
   chapterTitle: z.string(),
   heading: z.string().nullable(),
-  page: z.number().int().nullable()
+  page: z.number().int().nullable(),
+  anchorSlug: z.string().nullable().optional(),
+  chunkType: chapterChunkTypeSchema.optional()
 });
 
 export type ChapterChunkMetadata = z.infer<typeof chapterMetadataSchema>;

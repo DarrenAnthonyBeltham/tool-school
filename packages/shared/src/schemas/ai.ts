@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { aiStudyModeSchema, quizDifficultySchema } from '../enums';
+import {
+  aiStudyModeSchema,
+  chapterChunkTypeSchema,
+  quizDifficultySchema
+} from '../enums';
+import { chatPageContextSchema } from './chat';
 
 export const aiChatMessageSchema = z.object({
   id: z.string().optional(),
@@ -10,9 +15,11 @@ export const aiChatMessageSchema = z.object({
 export type AiChatMessage = z.infer<typeof aiChatMessageSchema>;
 
 export const aiTutorRequestSchema = z.object({
+  threadId: z.string().uuid().optional(),
   courseId: z.string().uuid(),
   chapterId: z.string().uuid().nullable().optional(),
   studyMode: aiStudyModeSchema.optional().default('STANDARD'),
+  pageContext: chatPageContextSchema.optional(),
   messages: z.array(aiChatMessageSchema).min(1).max(30)
 });
 
@@ -69,6 +76,8 @@ export const retrievedChunkCitationSchema = z.object({
   chapterSlug: z.string(),
   chapterTitle: z.string(),
   heading: z.string().nullable(),
+  anchorSlug: z.string().nullable().optional(),
+  chunkType: chapterChunkTypeSchema.optional(),
   page: z.number().int().nullable(),
   similarity: z.number(),
   content: z.string()

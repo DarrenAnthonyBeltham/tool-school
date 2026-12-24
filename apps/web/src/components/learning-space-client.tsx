@@ -1,5 +1,11 @@
 'use client';
 
+import type {
+  ChatPageContext,
+  ChatQuizStatus,
+  ChatSourceCitation,
+  QuizDifficulty
+} from '@tool-school/shared';
 import { Badge, Button, Progress } from '@tool-school/ui';
 import {
   ArrowLeft,
@@ -19,8 +25,9 @@ import {
   Wrench,
   X
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { trackAnalyticsEvent } from '@/lib/analytics';
 import { apiClientFetch, ClientApiError } from '@/lib/api-client';
 import type {
@@ -31,13 +38,62 @@ import type {
   LearnWorkspaceResponse
 } from '@/lib/api-types';
 import { formatIdr } from '@/lib/format';
-import { AiTutorDrawer } from './ai-tutor-drawer';
-import { AutoQuizDialog } from './auto-quiz-dialog';
-import { ChapterDiscussionSection } from './chapter-discussion-section';
-import { ChapterNotesPanel } from './chapter-notes-panel';
-import { ChapterSummaryDialog } from './chapter-summary-dialog';
-import { CourseLabsPanel } from './course-labs-panel';
 import { MarkdownRenderer } from './markdown-renderer';
+
+const AiTutorDrawer = dynamic(
+  () => import('./ai-tutor-drawer').then((mod) => ({ default: mod.AiTutorDrawer })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="hidden w-96 shrink-0 border-l border-zinc-200 bg-white lg:block dark:border-zinc-800 dark:bg-zinc-950" />
+    )
+  }
+);
+
+const AutoQuizDialog = dynamic(
+  () => import('./auto-quiz-dialog').then((mod) => ({ default: mod.AutoQuizDialog })),
+  { ssr: false }
+);
+
+const ChapterSummaryDialog = dynamic(
+  () =>
+    import('./chapter-summary-dialog').then((mod) => ({
+      default: mod.ChapterSummaryDialog
+    })),
+  { ssr: false }
+);
+
+const ChapterNotesPanel = dynamic(
+  () =>
+    import('./chapter-notes-panel').then((mod) => ({
+      default: mod.ChapterNotesPanel
+    })),
+  { ssr: false }
+);
+
+const ChapterDiscussionSection = dynamic(
+  () =>
+    import('./chapter-discussion-section').then((mod) => ({
+      default: mod.ChapterDiscussionSection
+    })),
+  { ssr: false }
+);
+
+const CourseLabsPanel = dynamic(
+  () =>
+    import('./course-labs-panel').then((mod) => ({
+      default: mod.CourseLabsPanel
+    })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="mx-auto max-w-4xl animate-pulse space-y-4">
+        <div className="h-8 w-56 rounded-lg bg-zinc-200/80 dark:bg-zinc-800" />
+        <div className="h-64 rounded-2xl bg-zinc-100 dark:bg-zinc-900" />
+      </div>
+    )
+  }
+);
 
 export function LearningSpaceClient({
   workspace,
@@ -75,6 +131,20 @@ export function LearningSpaceClient({
   const [isTogglingBookmark, setIsTogglingBookmark] = useState(false);
   const [showBookmarkedOnly, setShowBookmarkedOnly] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [selectedSnippet, setSelectedSnippet] = useState<string | null>(null);
+  const [pendingTutorPrompt, setPendingTutorPrompt] = useState<string | null>(null);
+  const [activeLabId, setActiveLabId] = useState<string | null>(workspace.labs?.[0]?.id ?? null);
+  const [quizContext, setQuizContext] = useState<{
+    open: boolean;
+    status: ChatQuizStatus | null;
+    difficulty: QuizDifficulty;
+    activeQuestionHeading: string | null;
+  }>({
+    open: false,
+    status: null,
+    difficulty: 'STANDARD',
+    activeQuestionHeading: null
+  });
 
   useEffect(() => {
     if (window.innerWidth >= 1024) {
@@ -85,6 +155,67 @@ export function LearningSpaceClient({
 
   const activeChapterIndex = chapters.findIndex((item) => item.id === activeChapterId);
   const activeChapter = activeChapterIndex >= 0 ? (chapters[activeChapterIndex] ?? null) : null;
+
+  const pageContext = useMemo<ChatPageContext>(
+    () => ({
+      mode: quizContext.open ? 'quiz' : activeView === 'labs' ? 'lab' : 'chapter',
+      courseId: workspace.course.id,
+      chapterId: activeChapter?.id ?? null,
+      chapterSlug: activeChapter?.slug,
+      ...(activeView === 'labs' && activeLabId ? { labId: activeLabId } : {}),
+      ...(quizContext.open && quizContext.status
+        ? {
+            quizStatus: quizContext.status,
+            quizDifficulty: quizContext.difficulty,
+            ...(quizContext.activeQuestionHeading
+              ? { activeQuestionHeading: quizContext.activeQuestionHeading }
+              : {})
+          }
+        : {}),
+      ...(selectedSnippet ? { selectedSnippet } : {})
+    }),
+    [
+      activeChapter?.id,
+      activeChapter?.slug,
+      activeLabId,
+      activeView,
+      quizContext,
+      selectedSnippet,
+      workspace.course.id
+    ]
+  );
+
+  const handleAskTutorSnippet = useCallback((snippet: string, quickPrompt?: string) => {
+    setSelectedSnippet(snippet);
+    setPendingTutorPrompt(quickPrompt ?? 'Explain the highlighted snippet.');
+    setIsTutorOpen(true);
+  }, []);
+
+  const handleQuizStateChange = useCallback(
+    (state: {
+      open: boolean;
+      status: ChatQuizStatus | null;
+      difficulty: QuizDifficulty;
+      activeQuestionHeading: string | null;
+    }) => {
+      setQuizContext(state);
+    },
+    []
+  );
+
+  const handleClearSnippet = useCallback(() => setSelectedSnippet(null), []);
+  const handlePendingPromptConsumed = useCallback(() => setPendingTutorPrompt(null), []);
+
+  function handleSelectCitation(citation: ChatSourceCitation) {
+    handleSelectChapterByPosition(citation.chapterPosition);
+    if (citation.anchorSlug) {
+      const targetAnchor = citation.anchorSlug;
+      window.setTimeout(() => {
+        const element = document.getElementById(targetAnchor);
+        element?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 150);
+    }
+  }
   const previousChapter = activeChapterIndex > 0 ? (chapters[activeChapterIndex - 1] ?? null) : null;
   const nextChapter =
     activeChapterIndex >= 0 && activeChapterIndex < chapters.length - 1
@@ -589,6 +720,7 @@ export function LearningSpaceClient({
               labs={labs}
               hasActiveEnrollment={workspace.hasActiveEnrollment}
               onSubmissionSaved={handleLabSubmissionSaved}
+              onActiveLabChange={setActiveLabId}
             />
           ) : !activeChapter ? (
             <div className="mx-auto max-w-[70ch] text-center text-sm text-zinc-500">
@@ -688,6 +820,7 @@ export function LearningSpaceClient({
                       chapterTitle={activeChapter.title}
                       planTier={workspace.viewerPlan?.planTier ?? 'FREE'}
                       onScoreSaved={handleQuizScoreSaved}
+                      onQuizStateChange={handleQuizStateChange}
                     />
                   )}
                   {isAuthenticated && (
@@ -705,7 +838,14 @@ export function LearningSpaceClient({
                 </div>
               </div>
 
-              <MarkdownRenderer content={activeChapter.contentMd ?? ''} />
+              <MarkdownRenderer
+                content={activeChapter.contentMd ?? ''}
+                onAskTutorSnippet={
+                  isAuthenticated && workspace.hasActiveEnrollment
+                    ? handleAskTutorSnippet
+                    : undefined
+                }
+              />
 
               <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-6 dark:border-zinc-800">
                 {previousChapter ? (
@@ -753,24 +893,26 @@ export function LearningSpaceClient({
                 ) : null}
               </div>
 
-              {isAuthenticated && (
-                <ChapterNotesPanel
-                  courseSlug={workspace.course.slug}
-                  courseTitle={workspace.course.title}
-                  chapterId={activeChapter.id}
-                  chapterSlug={activeChapter.slug}
-                  chapterTitle={activeChapter.title}
-                  chapterPosition={activeChapter.position}
-                  initialNoteMd={activeChapter.noteMd ?? ''}
-                  onNoteSaved={handleNoteSaved}
-                />
-              )}
+              <div className="cv-auto-section">
+                {isAuthenticated && (
+                  <ChapterNotesPanel
+                    courseSlug={workspace.course.slug}
+                    courseTitle={workspace.course.title}
+                    chapterId={activeChapter.id}
+                    chapterSlug={activeChapter.slug}
+                    chapterTitle={activeChapter.title}
+                    chapterPosition={activeChapter.position}
+                    initialNoteMd={activeChapter.noteMd ?? ''}
+                    onNoteSaved={handleNoteSaved}
+                  />
+                )}
 
-              <ChapterDiscussionSection
-                courseSlug={workspace.course.slug}
-                chapterId={activeChapter.id}
-                isAuthenticated={isAuthenticated}
-              />
+                <ChapterDiscussionSection
+                  courseSlug={workspace.course.slug}
+                  chapterId={activeChapter.id}
+                  isAuthenticated={isAuthenticated}
+                />
+              </div>
             </div>
           )}
         </div>
@@ -784,7 +926,13 @@ export function LearningSpaceClient({
             planTier={workspace.viewerPlan?.planTier ?? 'FREE'}
             isAuthenticated={isAuthenticated}
             hasActiveEnrollment={workspace.hasActiveEnrollment}
+            pageContext={pageContext}
+            selectedSnippet={selectedSnippet}
+            onClearSnippet={handleClearSnippet}
+            pendingPrompt={pendingTutorPrompt}
+            onPendingPromptConsumed={handlePendingPromptConsumed}
             onSelectChapterByPosition={handleSelectChapterByPosition}
+            onSelectCitation={handleSelectCitation}
             onClose={() => setIsTutorOpen(false)}
           />
         )}

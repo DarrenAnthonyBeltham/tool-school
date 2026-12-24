@@ -17,8 +17,15 @@ import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../env';
 import { db } from '../lib/db';
+import {
+  beginIdempotentRequest,
+  completeIdempotentRequest,
+  normalizeIdempotencyKey,
+  releaseIdempotentRequest
+} from '../lib/idempotency';
 import { getPaymentProvider } from '../lib/payments';
 import { getApiPlanPriceIdr } from '../lib/plans';
+import { enforceFixedWindowRateLimit } from '../lib/rate-limit';
 import { parseJsonBody } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
 import {
@@ -105,6 +112,13 @@ async function evaluatePromoCode(rawCode: string, baseAmountIdr: number) {
 }
 
 checkoutRoutes.post('/validate-promo', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  await enforceFixedWindowRateLimit({
+    key: `ts:promo:validate:rl:${user.id}`,
+    limit: 20,
+    windowSeconds: 60,
+    message: 'Too many promo validation attempts. Please wait a minute.'
+  });
   const body = await parseJsonBody(c, validatePromoCodeSchema);
   const baseAmountIdr = await resolveBaseAmountForPromo(body);
   if (baseAmountIdr <= 0) {
@@ -116,6 +130,27 @@ checkoutRoutes.post('/validate-promo', requireAuth, async (c) => {
 
 checkoutRoutes.post('/', requireAuth, async (c) => {
   const user = getAuthenticatedUser(c);
+  await enforceFixedWindowRateLimit({
+    key: `ts:checkout:rl:${user.id}`,
+    limit: 15,
+    windowSeconds: 60,
+    message: 'Too many checkout requests. Please wait a minute.'
+  });
+
+  const rawIdempotencyKey = normalizeIdempotencyKey(c.req.header('idempotency-key'));
+  let idempotencyStorageKey: string | null = null;
+  if (rawIdempotencyKey) {
+    const idem = await beginIdempotentRequest({
+      scope: `checkout:${user.id}`,
+      key: rawIdempotencyKey
+    });
+    if (idem.state === 'REPLAY') {
+      return c.json(idem.body, idem.statusCode as 200 | 201);
+    }
+    idempotencyStorageKey = idem.storageKey;
+  }
+
+  try {
   const body = await parseJsonBody(c, checkoutRequestSchema);
   const provider = getPaymentProvider();
   const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
@@ -210,14 +245,27 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
   let discountIdr = 0;
 
   const trimmedPromo = body.promoCode?.trim();
-  if (trimmedPromo && amountIdr > 0) {
-    const promo = await evaluatePromoCode(trimmedPromo, amountIdr);
-    const claimed = await db
+  const promoCandidate =
+    trimmedPromo && amountIdr > 0 ? await evaluatePromoCode(trimmedPromo, amountIdr) : null;
+
+  if (promoCandidate) {
+    appliedPromoCode = promoCandidate.code;
+    discountIdr = promoCandidate.discountIdr;
+    amountIdr = promoCandidate.finalAmountIdr;
+  }
+
+  const claimPromoInTx = async (
+    tx: Parameters<Parameters<typeof db.transaction>[0]>[0]
+  ) => {
+    if (!promoCandidate) {
+      return;
+    }
+    const claimed = await tx
       .update(promoCodes)
       .set({ usedCount: sql`${promoCodes.usedCount} + 1` })
       .where(
         and(
-          eq(promoCodes.id, promo.id),
+          eq(promoCodes.id, promoCandidate.id),
           eq(promoCodes.isActive, true),
           or(isNull(promoCodes.maxUses), lt(promoCodes.usedCount, promoCodes.maxUses))
         )
@@ -227,16 +275,14 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
     if (!claimed[0]) {
       throw new AppError('CONFLICT', 409, 'This promo code has reached its redemption limit');
     }
-
-    appliedPromoCode = promo.code;
-    discountIdr = promo.discountIdr;
-    amountIdr = promo.finalAmountIdr;
-  }
+  };
 
   if (amountIdr <= 0) {
     const now = new Date();
     const freeProviderRef = `FREE-${randomUUID()}`;
     const { settledOrder, settlement } = await db.transaction(async (tx) => {
+      await claimPromoInTx(tx);
+
       const inserted = await tx
         .insert(orders)
         .values({
@@ -276,51 +322,63 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
 
     await runPostSettlementSideEffects(settlement);
 
-    return c.json(
-      {
-        order: {
-          id: settledOrder.id,
-          orderType: settledOrder.orderType,
-          courseId: settledOrder.courseId,
-          targetPlanTier: settledOrder.targetPlanTier,
-          billingCycle: settledOrder.billingCycle,
-          amountIdr: settledOrder.amountIdr,
-          discountIdr: settledOrder.discountIdr,
-          promoCode: settledOrder.promoCode,
-          platformFeeIdr: settledOrder.platformFeeIdr,
-          creatorNetIdr: settledOrder.creatorNetIdr,
-          status: settledOrder.status,
-          provider: settledOrder.provider,
-          providerRef: settledOrder.providerRef
-        },
-        checkoutUrl: `${appUrl}/billing?payment=success&orderId=${settledOrder.id}`,
-        mode: 'free'
+    const responseBody = {
+      order: {
+        id: settledOrder.id,
+        orderType: settledOrder.orderType,
+        courseId: settledOrder.courseId,
+        targetPlanTier: settledOrder.targetPlanTier,
+        billingCycle: settledOrder.billingCycle,
+        amountIdr: settledOrder.amountIdr,
+        discountIdr: settledOrder.discountIdr,
+        promoCode: settledOrder.promoCode,
+        platformFeeIdr: settledOrder.platformFeeIdr,
+        creatorNetIdr: settledOrder.creatorNetIdr,
+        status: settledOrder.status,
+        provider: settledOrder.provider,
+        providerRef: settledOrder.providerRef
       },
-      201
-    );
+      checkoutUrl: `${appUrl}/billing?payment=success&orderId=${settledOrder.id}`,
+      mode: 'free'
+    };
+
+    if (idempotencyStorageKey) {
+      await completeIdempotentRequest({
+        storageKey: idempotencyStorageKey,
+        statusCode: 201,
+        body: responseBody
+      });
+    }
+
+    return c.json(responseBody, 201);
   }
 
   const fees = calculateOrderFees(amountIdr, resolvedOrderType, env.PLATFORM_FEE_PERCENT);
 
-  const insertedRows = await db
-    .insert(orders)
-    .values({
-      userId: user.id,
-      courseId,
-      orderType: resolvedOrderType,
-      targetPlanTier,
-      billingCycle,
-      amountIdr: fees.amountIdr,
-      discountIdr,
-      promoCode: appliedPromoCode,
-      platformFeeIdr: fees.platformFeeIdr,
-      creatorNetIdr: fees.creatorNetIdr,
-      status: 'PENDING',
-      provider: provider.name
-    })
-    .returning();
+  const order = await db.transaction(async (tx) => {
+    await claimPromoInTx(tx);
 
-  const order = insertedRows[0];
+    const insertedRows = await tx
+      .insert(orders)
+      .values({
+        userId: user.id,
+        courseId,
+        orderType: resolvedOrderType,
+        targetPlanTier,
+        billingCycle,
+        amountIdr: fees.amountIdr,
+        discountIdr,
+        promoCode: appliedPromoCode,
+        platformFeeIdr: fees.platformFeeIdr,
+        creatorNetIdr: fees.creatorNetIdr,
+        status: 'PENDING',
+        provider: provider.name
+      })
+      .returning();
+
+    return insertedRows[0];
+  });
+
   if (!order) {
     throw new AppError('INTERNAL_ERROR', 500, 'Failed to create checkout order');
   }
@@ -357,26 +415,39 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
     .set({ providerRef: session.providerRef })
     .where(eq(orders.id, order.id));
 
-  return c.json(
-    {
-      order: {
-        id: order.id,
-        orderType: order.orderType,
-        courseId: order.courseId,
-        targetPlanTier: order.targetPlanTier,
-        billingCycle: order.billingCycle,
-        amountIdr: order.amountIdr,
-        discountIdr: order.discountIdr,
-        promoCode: order.promoCode,
-        platformFeeIdr: order.platformFeeIdr,
-        creatorNetIdr: order.creatorNetIdr,
-        status: order.status,
-        provider: order.provider,
-        providerRef: session.providerRef
-      },
-      checkoutUrl: session.checkoutUrl,
-      mode: session.mode
+  const responseBody = {
+    order: {
+      id: order.id,
+      orderType: order.orderType,
+      courseId: order.courseId,
+      targetPlanTier: order.targetPlanTier,
+      billingCycle: order.billingCycle,
+      amountIdr: order.amountIdr,
+      discountIdr: order.discountIdr,
+      promoCode: order.promoCode,
+      platformFeeIdr: order.platformFeeIdr,
+      creatorNetIdr: order.creatorNetIdr,
+      status: order.status,
+      provider: order.provider,
+      providerRef: session.providerRef
     },
-    201
-  );
+    checkoutUrl: session.checkoutUrl,
+    mode: session.mode
+  };
+
+  if (idempotencyStorageKey) {
+    await completeIdempotentRequest({
+      storageKey: idempotencyStorageKey,
+      statusCode: 201,
+      body: responseBody
+    });
+  }
+
+  return c.json(responseBody, 201);
+  } catch (error) {
+    if (idempotencyStorageKey) {
+      await releaseIdempotentRequest(idempotencyStorageKey);
+    }
+    throw error;
+  }
 });

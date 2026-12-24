@@ -239,7 +239,7 @@ export default async function HomePage() {
         )}
 
         {/* Animated 3-Step Proof-of-Skill Loop */}
-        <section className="space-y-7">
+        <section className="cv-auto-section space-y-7">
           <MotionReveal>
             <div className="max-w-2xl">
               <p className="font-mono text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
@@ -255,7 +255,7 @@ export default async function HomePage() {
         </section>
 
         {/* Featured Playbooks */}
-        <section className="space-y-6">
+        <section className="cv-auto-section space-y-6">
           <MotionReveal>
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -288,7 +288,7 @@ export default async function HomePage() {
         </section>
 
         {/* Browse by Engineering Track */}
-        <section className="space-y-6">
+        <section className="cv-auto-section space-y-6">
           <MotionReveal>
             <div>
               <p className="font-mono text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
@@ -338,7 +338,7 @@ export default async function HomePage() {
         </section>
 
         {/* Closing Dual CTA */}
-        <MotionReveal>
+        <MotionReveal className="cv-auto-section">
           <section className="shimmer-overlay relative overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-950 p-6 text-zinc-50 shadow-2xl shadow-indigo-950/20 sm:p-8 lg:p-10">
             <AmbientAurora variant="hero" />
             <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center lg:gap-8">

@@ -3,6 +3,7 @@
 import {
   canUseQuizDifficulty,
   type AutoQuizPayload,
+  type ChatQuizStatus,
   type PlanTier,
   type QuizDifficulty
 } from '@tool-school/shared';
@@ -63,7 +64,8 @@ export function AutoQuizDialog({
   chapterId,
   chapterTitle,
   planTier = 'FREE',
-  onScoreSaved
+  onScoreSaved,
+  onQuizStateChange
 }: {
   courseId: string;
   courseSlug: string;
@@ -71,6 +73,12 @@ export function AutoQuizDialog({
   chapterTitle: string;
   planTier?: PlanTier;
   onScoreSaved: (chapterId: string, score: number) => void;
+  onQuizStateChange?: (state: {
+    open: boolean;
+    status: ChatQuizStatus | null;
+    difficulty: QuizDifficulty;
+    activeQuestionHeading: string | null;
+  }) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [difficulty, setDifficulty] = useState<QuizDifficulty>('STANDARD');
@@ -165,6 +173,15 @@ export function AutoQuizDialog({
   const answeredCount = Object.keys(selections).length;
   const allAnswered = Boolean(quiz && answeredCount === totalQuestions);
   const isGraded = submittedScore !== null;
+
+  useEffect(() => {
+    onQuizStateChange?.({
+      open,
+      status: !open ? null : isGraded ? 'submitted' : 'in_progress',
+      difficulty,
+      activeQuestionHeading: activeQuestion?.citationHeading ?? null
+    });
+  }, [activeQuestion?.citationHeading, difficulty, isGraded, onQuizStateChange, open]);
 
   const correctTotal = quiz
     ? quiz.questions.filter(

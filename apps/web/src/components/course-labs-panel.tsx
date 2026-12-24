@@ -22,12 +22,14 @@ export function CourseLabsPanel({
   courseSlug,
   labs,
   hasActiveEnrollment,
-  onSubmissionSaved
+  onSubmissionSaved,
+  onActiveLabChange
 }: {
   courseSlug: string;
   labs: CourseLabItem[];
   hasActiveEnrollment: boolean;
   onSubmissionSaved: (labId: string, submission: LabSubmissionRecord) => void;
+  onActiveLabChange?: (labId: string | null) => void;
 }) {
   const formPrefix = useId();
   const [selectedLabId, setSelectedLabId] = useState<string | null>(labs[0]?.id ?? null);
@@ -49,6 +51,10 @@ export function CourseLabsPanel({
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    onActiveLabChange?.(activeLabId);
+  }, [activeLabId, onActiveLabChange]);
 
   useEffect(() => {
     const matched = labsRef.current.find((item) => item.id === activeLabId) ?? null;

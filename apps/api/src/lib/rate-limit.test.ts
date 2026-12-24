@@ -1,6 +1,7 @@
 import { AppError } from '@tool-school/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  consumeInMemorySlidingWindow,
   consumeMonthlyQuotaSlot,
   consumeSlidingWindowRateLimit,
   enforceFixedWindowRateLimit,
@@ -80,6 +81,29 @@ describe('Redis sliding-window rate limiter', () => {
       nowMs: baseMs + 61_000
     });
     expect(afterExpiry.allowed).toBe(true);
+  });
+
+  it('falls back cleanly to in-memory sliding window and recovers after expiry', () => {
+    const key = `ts:rl:ai:fallback:${Date.now()}`;
+    const baseMs = 1_700_000_000_000;
+
+    const r1 = consumeInMemorySlidingWindow({ key, limit: 2, windowMs: 60_000, nowMs: baseMs });
+    const r2 = consumeInMemorySlidingWindow({ key, limit: 2, windowMs: 60_000, nowMs: baseMs + 1000 });
+    const r3 = consumeInMemorySlidingWindow({ key, limit: 2, windowMs: 60_000, nowMs: baseMs + 2000 });
+
+    expect(r1.allowed).toBe(true);
+    expect(r2.allowed).toBe(true);
+    expect(r3.allowed).toBe(false);
+    expect(r3.remaining).toBe(0);
+
+    const recovered = consumeInMemorySlidingWindow({
+      key,
+      limit: 2,
+      windowMs: 60_000,
+      nowMs: baseMs + 61_000
+    });
+    expect(recovered.allowed).toBe(true);
+    expect(recovered.used).toBe(1);
   });
 });
 

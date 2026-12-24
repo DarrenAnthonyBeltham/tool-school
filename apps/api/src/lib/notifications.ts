@@ -8,6 +8,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { env } from '../env';
 import { db } from './db';
+import { fetchWithTimeout, fetchWithTimeoutAndRetry } from './http-client';
 import { rootLogger } from './logger';
 import {
   checkWorkerHeartbeat,
@@ -83,7 +84,7 @@ export async function sendTransactionalAuthEmail(params: {
   }
 
   try {
-    const response = await fetch('https://api.resend.com/emails', {
+    const response = await fetchWithTimeoutAndRetry('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${env.RESEND_API_KEY}`,
@@ -95,7 +96,9 @@ export async function sendTransactionalAuthEmail(params: {
         subject: params.subject,
         text: params.textBody,
         html: params.htmlBody
-      })
+      }),
+      timeoutMs: 12_000,
+      maxRetries: 1
     });
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
@@ -295,24 +298,28 @@ async function sendEmailViaProvider(params: {
   }
 
   try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        from: env.EMAIL_FROM,
-        to: [params.to],
-        subject: params.subject,
-        text: params.textBody,
-        html: params.htmlBody,
+    const response = await fetchWithTimeout(
+      'https://api.resend.com/emails',
+      {
+        method: 'POST',
         headers: {
-          'List-Unsubscribe': `<${params.unsubscribeUrl}>`,
-          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
-        }
-      })
-    });
+          Authorization: `Bearer ${env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          from: env.EMAIL_FROM,
+          to: [params.to],
+          subject: params.subject,
+          text: params.textBody,
+          html: params.htmlBody,
+          headers: {
+            'List-Unsubscribe': `<${params.unsubscribeUrl}>`,
+            'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
+          }
+        })
+      },
+      12_000
+    );
 
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
@@ -364,17 +371,21 @@ async function sendWhatsappViaProvider(params: {
 
   if (providerStatus.whatsappProvider === 'FONNTE' && env.FONNTE_API_TOKEN) {
     try {
-      const response = await fetch('https://api.fonnte.com/send', {
-        method: 'POST',
-        headers: {
-          Authorization: env.FONNTE_API_TOKEN,
-          'Content-Type': 'application/json'
+      const response = await fetchWithTimeout(
+        'https://api.fonnte.com/send',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: env.FONNTE_API_TOKEN,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            target: params.phone,
+            message: params.message
+          })
         },
-        body: JSON.stringify({
-          target: params.phone,
-          message: params.message
-        })
-      });
+        12_000
+      );
 
       if (!response.ok) {
         const errText = await response.text().catch(() => '');
@@ -412,7 +423,7 @@ async function sendWhatsappViaProvider(params: {
         templateParams: params.templateParams
       });
 
-      const response = await fetch(
+      const response = await fetchWithTimeout(
         `https://graph.facebook.com/v21.0/${env.WHATSAPP_CLOUD_PHONE_NUMBER_ID}/messages`,
         {
           method: 'POST',
@@ -421,7 +432,8 @@ async function sendWhatsappViaProvider(params: {
             'Content-Type': 'application/json'
           },
           body: JSON.stringify(templatePayload)
-        }
+        },
+        12_000
       );
 
       if (!response.ok) {

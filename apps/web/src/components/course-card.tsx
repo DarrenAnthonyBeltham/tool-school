@@ -13,6 +13,7 @@ import {
   Wrench
 } from 'lucide-react';
 import Link from 'next/link';
+import { memo } from 'react';
 import type { PublicCourseSummary } from '@/lib/api-types';
 import { getCategoryVisualTheme, getInitials } from '@/lib/course-visuals';
 import { formatCourseLevel, formatIdr } from '@/lib/format';
@@ -50,7 +51,7 @@ function getSpotlightTint(iconKey: 'ai' | 'systems' | 'tools' | 'interview') {
   return 'sky' as const;
 }
 
-export function CourseCard({
+export const CourseCard = memo(function CourseCard({
   course
 }: {
   course: Pick<
@@ -171,4 +172,4 @@ export function CourseCard({
       </Link>
     </SpotlightCard>
   );
-}
+});

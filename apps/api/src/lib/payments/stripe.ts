@@ -1,4 +1,5 @@
 import { AppError, stripeWebhookBodySchema } from '@tool-school/shared';
+import { fetchWithTimeout } from '../http-client';
 import { verifyStripeSignatureHeader } from './signature';
 import type {
   CheckoutSessionInput,
@@ -79,14 +80,19 @@ export class StripePaymentProvider implements PaymentProvider {
       params.set('metadata[billingCycle]', input.billingCycle);
     }
 
-    const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.secretKey}`,
-        'Content-Type': 'application/x-www-form-urlencoded'
+    const response = await fetchWithTimeout(
+      'https://api.stripe.com/v1/checkout/sessions',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.secretKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Idempotency-Key': `checkout-${input.orderId}`
+        },
+        body: params.toString()
       },
-      body: params.toString()
-    });
+      15_000
+    );
 
     if (!response.ok) {
       throw new AppError(

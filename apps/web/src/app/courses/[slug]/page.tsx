@@ -15,7 +15,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { CourseAccessCta } from '@/components/course-access-cta';
-import { CourseReviewsSection } from '@/components/course-reviews-section';
+import { LazyCourseReviews } from '@/components/lazy-course-reviews';
 import { AmbientAurora, MotionReveal } from '@/components/motion-primitives';
 import { apiPublicServerFetch } from '@/lib/api-server';
 import type { CourseDetailResponse } from '@/lib/api-types';
@@ -294,7 +294,7 @@ export default async function CourseDetailPage({
 
             {/* Hands-On Labs */}
             {labs.length > 0 && (
-              <MotionReveal>
+              <MotionReveal className="cv-auto-section">
                 <section>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -344,7 +344,7 @@ export default async function CourseDetailPage({
               </MotionReveal>
             )}
 
-            <CourseReviewsSection courseSlug={course.slug} />
+            <LazyCourseReviews courseSlug={course.slug} />
           </div>
 
           {/* Sticky Access Card */}

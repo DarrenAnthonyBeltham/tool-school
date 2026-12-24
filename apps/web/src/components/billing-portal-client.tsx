@@ -28,10 +28,10 @@ import {
   Tag,
   X
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { ManagePlanDialog } from '@/components/manage-plan-dialog';
 import { apiClientFetch, ClientApiError, getPublicApiUrl } from '@/lib/api-client';
 import type {
   BillingOverviewResponse,
@@ -39,6 +39,14 @@ import type {
   CourseDetailResponse
 } from '@/lib/api-types';
 import { formatCourseLevel, formatIdr } from '@/lib/format';
+
+const ManagePlanDialog = dynamic(
+  () =>
+    import('@/components/manage-plan-dialog').then((mod) => ({
+      default: mod.ManagePlanDialog
+    })),
+  { ssr: false }
+);
 
 function getOrderStatusVariant(
   status: OrderStatus
@@ -205,15 +213,17 @@ export function BillingPortalClient({
 
   return (
     <div className="flex flex-col gap-8">
-      <ManagePlanDialog
-        open={managePlanOpen}
-        onOpenChange={setManagePlanOpen}
-        currentTier={activeTier}
-        currentBillingCycle={activeCycle}
-        planExpiresAt={overview.subscription.planExpiresAt ?? null}
-        plans={availablePlans}
-        onUpdated={() => router.refresh()}
-      />
+      {managePlanOpen && (
+        <ManagePlanDialog
+          open={managePlanOpen}
+          onOpenChange={setManagePlanOpen}
+          currentTier={activeTier}
+          currentBillingCycle={activeCycle}
+          planExpiresAt={overview.subscription.planExpiresAt ?? null}
+          plans={availablePlans}
+          onUpdated={() => router.refresh()}
+        />
+      )}
 
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">

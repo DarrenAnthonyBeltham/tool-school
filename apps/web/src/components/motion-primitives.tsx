@@ -9,6 +9,35 @@ import {
   type ReactNode
 } from 'react';
 
+type RevealCallback = () => void;
+
+const revealCallbacks = new WeakMap<Element, RevealCallback>();
+let sharedRevealObserver: IntersectionObserver | null = null;
+
+function getSharedRevealObserver(): IntersectionObserver | null {
+  if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') {
+    return null;
+  }
+  if (!sharedRevealObserver) {
+    sharedRevealObserver = new IntersectionObserver(
+      (entries, observer) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const cb = revealCallbacks.get(entry.target);
+            if (cb) {
+              revealCallbacks.delete(entry.target);
+              cb();
+            }
+            observer.unobserve(entry.target);
+          }
+        }
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -36px 0px' }
+    );
+  }
+  return sharedRevealObserver;
+}
+
 export function MotionReveal({
   children,
   className = '',
@@ -37,21 +66,18 @@ export function MotionReveal({
       return;
     }
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            setVisible(true);
-            observer.disconnect();
-            break;
-          }
-        }
-      },
-      { threshold: 0.12, rootMargin: '0px 0px -36px 0px' }
-    );
+    const observer = getSharedRevealObserver();
+    if (!observer) {
+      setVisible(true);
+      return;
+    }
 
+    revealCallbacks.set(node, () => setVisible(true));
     observer.observe(node);
-    return () => observer.disconnect();
+    return () => {
+      revealCallbacks.delete(node);
+      observer.unobserve(node);
+    };
   }, []);
 
   const hiddenTransform: Record<typeof direction, string> = {
@@ -116,15 +142,57 @@ export function SpotlightCard({
   tint?: 'indigo' | 'emerald' | 'amber' | 'violet' | 'sky';
 }) {
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const rectRef = useRef<DOMRect | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const hoverCapableRef = useRef<boolean | null>(null);
 
-  function handleMouseMove(event: MouseEvent<HTMLDivElement>) {
-    const node = cardRef.current;
-    if (!node) {
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, []);
+
+  function isHoverCapable(): boolean {
+    if (hoverCapableRef.current === null && typeof window !== 'undefined') {
+      hoverCapableRef.current = window.matchMedia(
+        '(hover: hover) and (pointer: fine)'
+      ).matches;
+    }
+    return Boolean(hoverCapableRef.current);
+  }
+
+  function handleMouseEnter() {
+    if (!isHoverCapable() || !cardRef.current) {
       return;
     }
-    const rect = node.getBoundingClientRect();
-    node.style.setProperty('--spot-x', `${event.clientX - rect.left}px`);
-    node.style.setProperty('--spot-y', `${event.clientY - rect.top}px`);
+    rectRef.current = cardRef.current.getBoundingClientRect();
+  }
+
+  function handleMouseMove(event: MouseEvent<HTMLDivElement>) {
+    if (!isHoverCapable() || !cardRef.current) {
+      return;
+    }
+    const rect = rectRef.current ?? cardRef.current.getBoundingClientRect();
+    rectRef.current = rect;
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+    }
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      if (cardRef.current) {
+        cardRef.current.style.setProperty('--spot-x', `${x}px`);
+        cardRef.current.style.setProperty('--spot-y', `${y}px`);
+      }
+    });
+  }
+
+  function handleMouseLeave() {
+    rectRef.current = null;
   }
 
   const palette = SPOTLIGHT_TINTS[tint];
@@ -132,7 +200,9 @@ export function SpotlightCard({
   return (
     <div
       ref={cardRef}
+      onMouseEnter={handleMouseEnter}
       onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
       style={
         {
           '--spot-color': palette.light,
@@ -157,8 +227,8 @@ export function AmbientAurora({
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden"
       >
-        <div className="animate-aurora absolute -left-24 -top-24 h-72 w-72 rounded-full bg-emerald-400/20 blur-3xl dark:bg-emerald-500/20" />
-        <div className="animate-aurora-reverse absolute -bottom-24 right-0 h-72 w-72 rounded-full bg-teal-400/18 blur-3xl dark:bg-teal-500/18" />
+        <div className="animate-aurora absolute -left-24 -top-24 h-72 w-72 rounded-full bg-emerald-400/20 blur-2xl md:blur-3xl dark:bg-emerald-500/20" />
+        <div className="animate-aurora-reverse absolute -bottom-24 right-0 hidden h-72 w-72 rounded-full bg-teal-400/18 blur-3xl md:block dark:bg-teal-500/18" />
       </div>
     );
   }
@@ -169,8 +239,8 @@ export function AmbientAurora({
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden"
       >
-        <div className="animate-aurora absolute -left-20 -top-28 h-72 w-72 rounded-full bg-indigo-500/15 blur-3xl dark:bg-indigo-500/22" />
-        <div className="animate-aurora-reverse absolute -top-20 right-10 h-64 w-64 rounded-full bg-violet-500/12 blur-3xl dark:bg-violet-500/18" />
+        <div className="animate-aurora absolute -left-20 -top-28 h-72 w-72 rounded-full bg-indigo-500/15 blur-2xl md:blur-3xl dark:bg-indigo-500/22" />
+        <div className="animate-aurora-reverse absolute -top-20 right-10 hidden h-64 w-64 rounded-full bg-violet-500/12 blur-3xl md:block dark:bg-violet-500/18" />
       </div>
     );
   }
@@ -180,9 +250,9 @@ export function AmbientAurora({
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 overflow-hidden"
     >
-      <div className="animate-aurora absolute -left-32 -top-28 h-96 w-96 rounded-full bg-indigo-500/20 blur-3xl dark:bg-indigo-500/25" />
-      <div className="animate-aurora-reverse absolute right-[-6rem] top-8 h-96 w-96 rounded-full bg-violet-500/16 blur-3xl dark:bg-violet-500/22" />
-      <div className="animate-aurora absolute bottom-[-8rem] left-1/3 h-80 w-80 rounded-full bg-emerald-400/14 blur-3xl dark:bg-emerald-500/16" />
+      <div className="animate-aurora absolute -left-32 -top-28 h-80 w-80 rounded-full bg-indigo-500/20 blur-2xl md:h-96 md:w-96 md:blur-3xl dark:bg-indigo-500/25" />
+      <div className="animate-aurora-reverse absolute right-[-6rem] top-8 hidden h-96 w-96 rounded-full bg-violet-500/16 blur-3xl md:block dark:bg-violet-500/22" />
+      <div className="animate-aurora absolute bottom-[-8rem] left-1/3 hidden h-80 w-80 rounded-full bg-emerald-400/14 blur-3xl md:block dark:bg-emerald-500/16" />
     </div>
   );
 }

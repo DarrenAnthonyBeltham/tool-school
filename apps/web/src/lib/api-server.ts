@@ -24,7 +24,10 @@ async function fetchWithDevRetry(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      return await fetch(url, init);
+      return await fetch(url, {
+        ...init,
+        signal: init.signal ?? AbortSignal.timeout(10_000)
+      });
     } catch (error) {
       lastError = error;
       if (attempt < maxAttempts) {
@@ -83,8 +86,24 @@ export async function apiAuthServerFetch<T>(path: string): Promise<T | null> {
   return (await response.json()) as T;
 }
 
+function hasSessionCookieName(cookieList: ReadonlyArray<{ name: string }>): boolean {
+  return cookieList.some(
+    (cookie) =>
+      cookie.name.includes('better-auth') || cookie.name.includes('session')
+  );
+}
+
+export const hasServerSessionCookie = cache(async (): Promise<boolean> => {
+  const cookieStore = await cookies();
+  return hasSessionCookieName(cookieStore.getAll());
+});
+
 export const getServerSession = cache(async (): Promise<SessionUser | null> => {
   try {
+    const cookieStore = await cookies();
+    if (!hasSessionCookieName(cookieStore.getAll())) {
+      return null;
+    }
     const data = await apiAuthServerFetch<SessionMeResponse>('/api/me');
     return data?.user ?? null;
   } catch {

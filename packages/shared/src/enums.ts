@@ -120,3 +120,29 @@ export const ANALYTICS_EVENT_NAMES = [
 ] as const;
 export const analyticsEventNameSchema = z.enum(ANALYTICS_EVENT_NAMES);
 export type AnalyticsEventName = z.infer<typeof analyticsEventNameSchema>;
+
+export const CHAT_MESSAGE_ROLES = ['user', 'assistant', 'system'] as const;
+export const chatMessageRoleSchema = z.enum(CHAT_MESSAGE_ROLES);
+export type ChatMessageRole = z.infer<typeof chatMessageRoleSchema>;
+
+export const CHAT_FEEDBACK_RATINGS = ['up', 'down'] as const;
+export const chatFeedbackRatingSchema = z.enum(CHAT_FEEDBACK_RATINGS);
+export type ChatFeedbackRating = z.infer<typeof chatFeedbackRatingSchema>;
+
+export const CHAT_PAGE_MODES = [
+  'chapter',
+  'lab',
+  'quiz',
+  'global',
+  'architecture_3d'
+] as const;
+export const chatPageModeSchema = z.enum(CHAT_PAGE_MODES);
+export type ChatPageMode = z.infer<typeof chatPageModeSchema>;
+
+export const CHAT_QUIZ_STATUSES = ['in_progress', 'submitted'] as const;
+export const chatQuizStatusSchema = z.enum(CHAT_QUIZ_STATUSES);
+export type ChatQuizStatus = z.infer<typeof chatQuizStatusSchema>;
+
+export const CHAPTER_CHUNK_TYPES = ['concept', 'code', 'lab', 'pdf'] as const;
+export const chapterChunkTypeSchema = z.enum(CHAPTER_CHUNK_TYPES);
+export type ChapterChunkType = z.infer<typeof chapterChunkTypeSchema>;

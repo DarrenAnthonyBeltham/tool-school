@@ -11,6 +11,7 @@ import {
   uuid
 } from 'drizzle-orm/pg-core';
 import { users } from './auth';
+import { chatMessages, chatThreads } from './chat';
 import {
   aiActionTypeEnum,
   billingCycleEnum,
@@ -84,19 +85,28 @@ export const aiUsageLogs = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    courseId: uuid('course_id')
-      .notNull()
-      .references(() => courses.id, { onDelete: 'cascade' }),
+    courseId: uuid('course_id').references(() => courses.id, { onDelete: 'cascade' }),
     chapterId: uuid('chapter_id').references(() => chapters.id, { onDelete: 'set null' }),
+    threadId: uuid('thread_id').references(() => chatThreads.id, { onDelete: 'set null' }),
+    messageId: uuid('message_id').references(() => chatMessages.id, { onDelete: 'set null' }),
+    tier: planTierEnum('tier'),
     actionType: aiActionTypeEnum('action_type').notNull(),
     model: text('model').notNull(),
+    openRouterGenerationId: text('openrouter_generation_id'),
     promptTokens: integer('prompt_tokens').notNull(),
     completionTokens: integer('completion_tokens').notNull(),
     costUsd: numeric('cost_usd', { precision: 12, scale: 6 }).notNull(),
+    latencyMs: integer('latency_ms'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
   },
   (table) => [
-    index('ai_usage_logs_user_id_created_at_idx').on(table.userId, desc(table.createdAt))
+    index('ai_usage_logs_user_id_created_at_idx').on(table.userId, desc(table.createdAt)),
+    index('ai_usage_logs_user_action_created_idx').on(
+      table.userId,
+      table.actionType,
+      desc(table.createdAt)
+    ),
+    index('ai_usage_logs_thread_id_idx').on(table.threadId)
   ]
 );
 

@@ -195,7 +195,11 @@ export default async function LabShowcasePage({
             {items.map((item, idx) => {
               const theme = getCategoryVisualTheme(item.courseCategory);
               return (
-                <MotionReveal key={item.id} delayMs={Math.min(idx * 65, 360)} className="h-full">
+                <MotionReveal
+                  key={item.id}
+                  delayMs={Math.min(idx * 65, 360)}
+                  className={`h-full ${idx >= 3 ? 'cv-auto-card' : ''}`}
+                >
                   <SpotlightCard className="h-full overflow-hidden rounded-2xl border border-zinc-200/90 bg-white shadow-2xs transition-all duration-300 hover:-translate-y-1 hover:border-indigo-300/70 hover:shadow-lg dark:border-zinc-800/90 dark:bg-zinc-900/85 dark:hover:border-indigo-500/40">
                     <div className="flex h-full flex-col justify-between">
                       <div>

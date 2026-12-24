@@ -1,4 +1,5 @@
 import { AppError, midtransWebhookBodySchema } from '@tool-school/shared';
+import { fetchWithTimeout } from '../http-client';
 import { verifyMidtransSignature } from './signature';
 import type {
   CheckoutSessionInput,
@@ -71,38 +72,42 @@ export class MidtransPaymentProvider implements PaymentProvider {
       input.courseId ??
       `tool-school-ai-${(input.targetPlanTier ?? 'PRO').toLowerCase()}-${(input.billingCycle ?? 'MONTHLY').toLowerCase()}`;
 
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${authToken}`,
-        'Content-Type': 'application/json',
-        Accept: 'application/json'
-      },
-      body: JSON.stringify({
-        transaction_details: {
-          order_id: input.orderId,
-          gross_amount: input.amountIdr
+    const response = await fetchWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${authToken}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
         },
-        item_details: [
-          {
-            id: itemId.slice(0, 50),
-            price: input.amountIdr,
-            quantity: 1,
-            name: input.itemName.slice(0, 50)
+        body: JSON.stringify({
+          transaction_details: {
+            order_id: input.orderId,
+            gross_amount: input.amountIdr
+          },
+          item_details: [
+            {
+              id: itemId.slice(0, 50),
+              price: input.amountIdr,
+              quantity: 1,
+              name: input.itemName.slice(0, 50)
+            }
+          ],
+          customer_details: {
+            first_name: input.userName,
+            email: input.userEmail
+          },
+          custom_field1: input.userId,
+          custom_field2: input.orderType,
+          custom_field3: input.courseId ?? `${input.targetPlanTier ?? ''}:${input.billingCycle ?? ''}`,
+          callbacks: {
+            finish: input.successUrl
           }
-        ],
-        customer_details: {
-          first_name: input.userName,
-          email: input.userEmail
-        },
-        custom_field1: input.userId,
-        custom_field2: input.orderType,
-        custom_field3: input.courseId ?? `${input.targetPlanTier ?? ''}:${input.billingCycle ?? ''}`,
-        callbacks: {
-          finish: input.successUrl
-        }
-      })
-    });
+        })
+      },
+      15_000
+    );
 
     if (!response.ok) {
       throw new AppError(

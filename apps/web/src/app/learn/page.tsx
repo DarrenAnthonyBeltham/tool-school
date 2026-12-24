@@ -17,7 +17,11 @@ import { CertificateVisibilityToggle } from '@/components/certificate-visibility
 import { CopyLinkButton } from '@/components/copy-link-button';
 import { AmbientAurora, MotionReveal, SpotlightCard } from '@/components/motion-primitives';
 import { ReferralShareCard } from '@/components/referral-share-card';
-import { apiAuthServerFetch, getServerSession } from '@/lib/api-server';
+import {
+  apiAuthServerFetch,
+  getServerSession,
+  hasServerSessionCookie
+} from '@/lib/api-server';
 import type {
   BillingOverviewResponse,
   BookmarkNoteRecord,
@@ -27,12 +31,13 @@ import { getCategoryVisualTheme } from '@/lib/course-visuals';
 import { formatCourseLevel, formatDate } from '@/lib/format';
 
 export default async function MyLearningPage() {
-  const user = await getServerSession();
-  if (!user) {
+  const hasCookie = await hasServerSessionCookie();
+  if (!hasCookie) {
     redirect('/login?next=/learn');
   }
 
-  const [overview, certPayload, bookmarksPayload] = await Promise.all([
+  const [user, overview, certPayload, bookmarksPayload] = await Promise.all([
+    getServerSession(),
     apiAuthServerFetch<BillingOverviewResponse>('/api/billing/overview').catch(() => null),
     apiAuthServerFetch<{ items: CertificateRecord[] }>('/api/certificates/mine').catch(
       () => null
@@ -41,6 +46,10 @@ export default async function MyLearningPage() {
       () => null
     )
   ]);
+
+  if (!user) {
+    redirect('/login?next=/learn');
+  }
 
   const ownedCourses = overview?.ownedCourses ?? [];
   const earnedCertificates = certPayload?.items ?? [];
@@ -296,7 +305,7 @@ export default async function MyLearningPage() {
 
         {/* Saved Bookmarks & Study Notes */}
         {savedItems.length > 0 && (
-          <section className="space-y-4">
+          <section className="cv-auto-section space-y-4">
             <div className="flex items-center gap-2">
               <Bookmark className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
               <h2 className="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
@@ -354,7 +363,7 @@ export default async function MyLearningPage() {
         )}
 
         {/* Verified Certificates */}
-        <section className="space-y-4">
+        <section className="cv-auto-section space-y-4">
           <div className="flex items-center gap-2">
             <Award className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
             <h2 className="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">

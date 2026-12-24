@@ -19,18 +19,53 @@ function shouldUseSsl(databaseUrl: string): boolean {
   }
 }
 
-export function createDatabaseClient(databaseUrl: string): {
+export interface DatabaseClientOptions {
+  max?: number;
+  idleTimeoutMillis?: number;
+  connectionTimeoutMillis?: number;
+  queryTimeoutMs?: number;
+  statementTimeoutMs?: number;
+  idleInTransactionSessionTimeoutMs?: number;
+  onPoolError?: (error: Error) => void;
+}
+
+function isPooledNeonHost(databaseUrl: string): boolean {
+  try {
+    return new URL(databaseUrl).hostname.includes('-pooler.');
+  } catch {
+    return false;
+  }
+}
+
+export function createDatabaseClient(
+  databaseUrl: string,
+  options?: DatabaseClientOptions
+): {
   db: Database;
   pool: Pool;
 } {
   const useSsl = shouldUseSsl(databaseUrl);
+  const pooledNeon = isPooledNeonHost(databaseUrl);
+  const statementTimeoutMs = options?.statementTimeoutMs ?? 15_000;
+  const idleInTxTimeoutMs = options?.idleInTransactionSessionTimeoutMs ?? 30_000;
 
   const pool = new Pool({
     connectionString: databaseUrl,
-    max: 10,
-    idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000,
+    max: options?.max ?? 15,
+    idleTimeoutMillis: options?.idleTimeoutMillis ?? 30_000,
+    connectionTimeoutMillis: options?.connectionTimeoutMillis ?? 10_000,
+    query_timeout: options?.queryTimeoutMs ?? 20_000,
+    ...(pooledNeon
+      ? {}
+      : {
+          statement_timeout: statementTimeoutMs,
+          idle_in_transaction_session_timeout: idleInTxTimeoutMs
+        }),
     ssl: useSsl ? { rejectUnauthorized: false } : undefined
+  });
+
+  pool.on('error', (error) => {
+    options?.onPoolError?.(error);
   });
 
   const db = drizzle(pool, { schema });

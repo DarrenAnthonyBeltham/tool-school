@@ -8,7 +8,7 @@ import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../env';
 import { isGoogleOAuthEnabled } from '../lib/auth';
-import { db } from '../lib/db';
+import { db, pool } from '../lib/db';
 import { checkWorkerHeartbeat } from '../lib/queue';
 import { redis } from '../lib/redis';
 import { parseJsonBody } from '../lib/validation';
@@ -24,33 +24,59 @@ healthRoutes.get('/health', (c) => {
   });
 });
 
+const HEALTH_CHECK_TIMEOUT_MS = 3_000;
+
+async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  label: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out`)), timeoutMs);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 healthRoutes.get('/health/ready', async (c) => {
   const startedAt = Date.now();
-  let postgresOk = false;
-  let redisOk = false;
-  let postgresMs = 0;
-  let redisMs = 0;
 
-  try {
-    const pgStart = Date.now();
-    await db.execute(sql`SELECT 1`);
-    postgresMs = Date.now() - pgStart;
-    postgresOk = true;
-  } catch {
-    postgresOk = false;
-  }
+  const [pgCheck, redisCheck, workerHealthy] = await Promise.all([
+    (async () => {
+      const t0 = Date.now();
+      try {
+        await withTimeout(db.execute(sql`SELECT 1`), HEALTH_CHECK_TIMEOUT_MS, 'postgres');
+        return { ok: true, latencyMs: Date.now() - t0 };
+      } catch {
+        return { ok: false, latencyMs: Date.now() - t0 };
+      }
+    })(),
+    (async () => {
+      const t0 = Date.now();
+      try {
+        const pong = await withTimeout(redis.ping(), HEALTH_CHECK_TIMEOUT_MS, 'redis');
+        return { ok: pong === 'PONG', latencyMs: Date.now() - t0 };
+      } catch {
+        return { ok: false, latencyMs: Date.now() - t0 };
+      }
+    })(),
+    env.EMBED_WORKER
+      ? Promise.resolve(true)
+      : withTimeout(checkWorkerHeartbeat(), HEALTH_CHECK_TIMEOUT_MS, 'worker').catch(
+          () => false
+        )
+  ]);
 
-  try {
-    const redisStart = Date.now();
-    const pong = await redis.ping();
-    redisMs = Date.now() - redisStart;
-    redisOk = pong === 'PONG';
-  } catch {
-    redisOk = false;
-  }
-
-  const workerHealthy = env.EMBED_WORKER ? true : await checkWorkerHeartbeat();
-  const ready = postgresOk && redisOk && (!env.REQUIRE_WORKER_HEARTBEAT || workerHealthy);
+  const ready =
+    pgCheck.ok && redisCheck.ok && (!env.REQUIRE_WORKER_HEARTBEAT || workerHealthy);
+  const mem = process.memoryUsage();
 
   return c.json(
     {
@@ -58,9 +84,21 @@ healthRoutes.get('/health/ready', async (c) => {
       timestamp: new Date().toISOString(),
       totalMs: Date.now() - startedAt,
       dependencies: {
-        postgres: { ok: postgresOk, latencyMs: postgresMs },
-        redis: { ok: redisOk, latencyMs: redisMs },
+        postgres: {
+          ok: pgCheck.ok,
+          latencyMs: pgCheck.latencyMs,
+          pool: {
+            total: pool.totalCount,
+            idle: pool.idleCount,
+            waiting: pool.waitingCount
+          }
+        },
+        redis: { ok: redisCheck.ok, latencyMs: redisCheck.latencyMs },
         worker: { ok: workerHealthy, embedded: env.EMBED_WORKER }
+      },
+      runtime: {
+        rssMb: Math.round(mem.rss / (1024 * 1024)),
+        heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024))
       }
     },
     ready ? 200 : 503

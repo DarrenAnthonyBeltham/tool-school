@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { users } from '@tool-school/db';
 import { claimReferralSchema } from '@tool-school/shared';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../../env';
 import { db } from '../../lib/db';
@@ -69,10 +69,15 @@ billingReferralRoutes.post('/referral/claim', requireAuth, async (c) => {
     return c.json({ attributed: false, reason: 'invalid_code' });
   }
 
-  await db
+  const updated = await db
     .update(users)
     .set({ referredByUserId: referrer.id, updatedAt: new Date() })
-    .where(eq(users.id, user.id));
+    .where(and(eq(users.id, user.id), isNull(users.referredByUserId)))
+    .returning({ id: users.id });
+
+  if (!updated[0]) {
+    return c.json({ attributed: false, reason: 'already_attributed' });
+  }
 
   return c.json({ attributed: true, referralCode: normalizedCode });
 });

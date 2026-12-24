@@ -123,18 +123,89 @@ export async function consumeSlidingWindowRateLimit(params: {
   };
 }
 
+const fallbackSlidingWindows = new Map<string, number[]>();
+
+function pruneExpiredFallbackSlidingWindows(nowMs: number, windowMs: number): void {
+  if (fallbackSlidingWindows.size < MAX_FALLBACK_RATE_BUCKETS) {
+    return;
+  }
+  const cutoff = nowMs - windowMs;
+  for (const [bucketKey, timestamps] of fallbackSlidingWindows) {
+    const active = timestamps.filter((ts) => ts > cutoff);
+    if (active.length === 0) {
+      fallbackSlidingWindows.delete(bucketKey);
+    } else if (active.length !== timestamps.length) {
+      fallbackSlidingWindows.set(bucketKey, active);
+    }
+  }
+  if (fallbackSlidingWindows.size >= MAX_FALLBACK_RATE_BUCKETS) {
+    const oldestKey = fallbackSlidingWindows.keys().next().value;
+    if (oldestKey) {
+      fallbackSlidingWindows.delete(oldestKey);
+    }
+  }
+}
+
+export function consumeInMemorySlidingWindow(params: {
+  key: string;
+  limit: number;
+  windowMs: number;
+  nowMs?: number;
+}): SlidingWindowResult {
+  const nowMs = params.nowMs ?? Date.now();
+  const cutoff = nowMs - params.windowMs;
+  const active = (fallbackSlidingWindows.get(params.key) ?? []).filter(
+    (ts) => ts > cutoff
+  );
+
+  if (active.length >= params.limit) {
+    fallbackSlidingWindows.set(params.key, active);
+    const oldestTs = active[0] ?? nowMs;
+    return {
+      allowed: false,
+      limit: params.limit,
+      used: active.length,
+      remaining: 0,
+      resetAtIso: new Date(oldestTs + params.windowMs).toISOString()
+    };
+  }
+
+  pruneExpiredFallbackSlidingWindows(nowMs, params.windowMs);
+  active.push(nowMs);
+  fallbackSlidingWindows.set(params.key, active);
+
+  return {
+    allowed: true,
+    limit: params.limit,
+    used: active.length,
+    remaining: Math.max(0, params.limit - active.length),
+    resetAtIso: new Date(nowMs + params.windowMs).toISOString()
+  };
+}
+
 export async function checkAiRateLimit(
   userId: string,
   planTier: PlanTier = 'FREE'
 ): Promise<SlidingWindowResult> {
   const planLimit = getApiPlanDefinition(planTier).entitlements.rateLimitPerMinute;
   const limit = planLimit > 0 ? planLimit : env.AI_RATE_LIMIT_PER_MINUTE;
-  return consumeSlidingWindowRateLimit({
-    client: redis,
-    key: `ts:rl:ai:${userId}`,
-    limit,
-    windowMs: 60_000
-  });
+  const key = `ts:rl:ai:${userId}`;
+  const windowMs = 60_000;
+
+  try {
+    return await consumeSlidingWindowRateLimit({
+      client: redis,
+      key,
+      limit,
+      windowMs
+    });
+  } catch {
+    return consumeInMemorySlidingWindow({
+      key,
+      limit,
+      windowMs
+    });
+  }
 }
 
 export interface MonthlyQuotaResult {

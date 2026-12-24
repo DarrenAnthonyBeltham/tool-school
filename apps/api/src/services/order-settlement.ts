@@ -14,6 +14,7 @@ import {
 } from '@tool-school/shared';
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { env } from '../env';
+import { fetchWithTimeoutAndRetry } from '../lib/http-client';
 import { enqueueLifecycleNotification } from '../lib/notifications';
 import { invalidateUserBillingCaches } from '../lib/redis';
 import { buildPublicInvoiceUrl } from '../lib/signed-tokens';
@@ -335,12 +336,17 @@ export async function checkOrderSettledWithProvider(
       : 'https://api.sandbox.midtrans.com';
     const authHeader = Buffer.from(`${env.MIDTRANS_SERVER_KEY}:`).toString('base64');
 
-    const statusRes = await fetch(`${midtransBaseUrl}/v2/${order.id}/status`, {
-      headers: {
-        Accept: 'application/json',
-        Authorization: `Basic ${authHeader}`
+    const statusRes = await fetchWithTimeoutAndRetry(
+      `${midtransBaseUrl}/v2/${order.id}/status`,
+      {
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Basic ${authHeader}`
+        },
+        timeoutMs: 10_000,
+        maxRetries: 2
       }
-    });
+    );
 
     if (statusRes.ok) {
       const payload = (await statusRes.json()) as {
@@ -368,13 +374,15 @@ export async function checkOrderSettledWithProvider(
     env.STRIPE_SECRET_KEY &&
     !env.STRIPE_SECRET_KEY.includes('replace-me')
   ) {
-    const sessionRes = await fetch(
+    const sessionRes = await fetchWithTimeoutAndRetry(
       `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(order.providerRef)}`,
       {
         headers: {
           Accept: 'application/json',
           Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`
-        }
+        },
+        timeoutMs: 10_000,
+        maxRetries: 2
       }
     );
 

@@ -1,21 +1,28 @@
 import { boolean, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { billingCycleEnum, planTierEnum, userRoleEnum } from './enums';
 
-export const users = pgTable('users', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  email: text('email').notNull().unique(),
-  name: text('name').notNull(),
-  emailVerified: boolean('email_verified').notNull().default(false),
-  avatarUrl: text('avatar_url'),
-  role: userRoleEnum('role').notNull().default('STUDENT'),
-  planTier: planTierEnum('plan_tier').notNull().default('FREE'),
-  planBillingCycle: billingCycleEnum('plan_billing_cycle').notNull().default('MONTHLY'),
-  planExpiresAt: timestamp('plan_expires_at', { withTimezone: true }),
-  referralCode: text('referral_code').unique(),
-  referredByUserId: uuid('referred_by_user_id'),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
-});
+export const users = pgTable(
+  'users',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    email: text('email').notNull().unique(),
+    name: text('name').notNull(),
+    emailVerified: boolean('email_verified').notNull().default(false),
+    avatarUrl: text('avatar_url'),
+    role: userRoleEnum('role').notNull().default('STUDENT'),
+    planTier: planTierEnum('plan_tier').notNull().default('FREE'),
+    planBillingCycle: billingCycleEnum('plan_billing_cycle').notNull().default('MONTHLY'),
+    planExpiresAt: timestamp('plan_expires_at', { withTimezone: true }),
+    referralCode: text('referral_code').unique(),
+    referredByUserId: uuid('referred_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    index('users_referred_by_user_id_idx').on(table.referredByUserId),
+    index('users_plan_tier_expires_at_idx').on(table.planTier, table.planExpiresAt)
+  ]
+);
 
 export const sessions = pgTable(
   'sessions',
@@ -31,7 +38,10 @@ export const sessions = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
   },
-  (table) => [index('sessions_user_id_idx').on(table.userId)]
+  (table) => [
+    index('sessions_user_id_idx').on(table.userId),
+    index('sessions_expires_at_idx').on(table.expiresAt)
+  ]
 );
 
 export const accounts = pgTable(

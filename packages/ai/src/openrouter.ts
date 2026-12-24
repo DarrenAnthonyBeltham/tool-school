@@ -32,6 +32,31 @@ export function createOpenRouterClient(config: OpenRouterConfig) {
   });
 }
 
+export interface OpenRouterChatModelConfig extends OpenRouterConfig {
+  primaryModel: string;
+  fallbackModel?: string;
+  userId?: string;
+}
+
+export function createOpenRouterChatModel(config: OpenRouterChatModelConfig) {
+  const openrouter = createOpenRouterClient({
+    apiKey: config.apiKey,
+    appUrl: config.appUrl,
+    appTitle: config.appTitle
+  });
+  const fallback = config.fallbackModel?.trim();
+  const models =
+    fallback && fallback.length > 0 && fallback !== config.primaryModel
+      ? [config.primaryModel, fallback]
+      : undefined;
+
+  return openrouter(config.primaryModel, {
+    models,
+    user: config.userId,
+    usage: { include: true }
+  });
+}
+
 export function estimateTokenCostUsd(
   model: string,
   promptTokens: number,

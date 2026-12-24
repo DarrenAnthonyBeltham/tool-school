@@ -1,7 +1,15 @@
 import { createDatabaseClient } from '@tool-school/db';
 import { env } from '../env';
+import { rootLogger } from './logger';
 
-const client = createDatabaseClient(env.DATABASE_URL);
+const client = createDatabaseClient(env.DATABASE_URL, {
+  max: env.DB_POOL_MAX,
+  queryTimeoutMs: env.DB_QUERY_TIMEOUT_MS,
+  statementTimeoutMs: env.DB_STATEMENT_TIMEOUT_MS,
+  onPoolError: (error) => {
+    rootLogger.error({ err: error }, 'pg_pool_idle_client_error');
+  }
+});
 
 export const db = client.db;
 export const pool = client.pool;

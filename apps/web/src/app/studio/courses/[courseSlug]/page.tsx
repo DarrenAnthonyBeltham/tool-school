@@ -1,7 +1,11 @@
 import { canAccessStudio } from '@tool-school/shared';
 import { notFound, redirect } from 'next/navigation';
 import { ChapterStudioEditor } from '@/components/chapter-studio-editor';
-import { apiAuthServerFetch, getServerSession } from '@/lib/api-server';
+import {
+  apiAuthServerFetch,
+  getServerSession,
+  hasServerSessionCookie
+} from '@/lib/api-server';
 import type { StudioChapterRecord, StudioCourseRecord } from '@/lib/api-types';
 
 export default async function StudioCourseEditorPage({
@@ -10,7 +14,19 @@ export default async function StudioCourseEditorPage({
   params: Promise<{ courseSlug: string }>;
 }) {
   const { courseSlug } = await params;
-  const user = await getServerSession();
+  const hasCookie = await hasServerSessionCookie();
+  if (!hasCookie) {
+    redirect(`/login?next=${encodeURIComponent(`/studio/courses/${courseSlug}`)}`);
+  }
+
+  const [user, data] = await Promise.all([
+    getServerSession(),
+    apiAuthServerFetch<{
+      course: StudioCourseRecord;
+      chapters: StudioChapterRecord[];
+    }>(`/api/studio/courses/${courseSlug}`)
+  ]);
+
   if (!user) {
     redirect(`/login?next=${encodeURIComponent(`/studio/courses/${courseSlug}`)}`);
   }
@@ -18,11 +34,6 @@ export default async function StudioCourseEditorPage({
   if (!canAccessStudio(user)) {
     redirect('/studio');
   }
-
-  const data = await apiAuthServerFetch<{
-    course: StudioCourseRecord;
-    chapters: StudioChapterRecord[];
-  }>(`/api/studio/courses/${courseSlug}`);
 
   if (!data) {
     notFound();

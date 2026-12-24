@@ -34,10 +34,53 @@ export function getUserPlanCacheKey(userId: string): string {
   return `ts:plan:${userId}`;
 }
 
+export function getRagQueryCacheKey(
+  courseId: string,
+  chapterId: string | null,
+  queryHash: string
+): string {
+  return `ts:cache:rag:${courseId}:${chapterId ?? 'all'}:${queryHash}`;
+}
+
+export async function invalidateCourseRagCache(courseId: string): Promise<void> {
+  const pattern = `ts:cache:rag:${courseId}:*`;
+  let cursor = '0';
+
+  try {
+    do {
+      const [nextCursor, keys] = await redis.scan(
+        cursor,
+        'MATCH',
+        pattern,
+        'COUNT',
+        100
+      );
+      cursor = nextCursor;
+      if (keys.length > 0) {
+        await redis.del(...keys);
+      }
+    } while (cursor !== '0');
+  } catch (error) {
+    rootLogger.warn({ err: error, courseId }, 'rag_cache_invalidation_failed');
+  }
+}
+
 export function getCurrentYearMonth(now = new Date()): string {
   const year = now.getUTCFullYear();
   const month = String(now.getUTCMonth() + 1).padStart(2, '0');
   return `${year}-${month}`;
+}
+
+export const AI_CIRCUIT_BREAKER_KEY = 'ts:ai:circuit_breaker';
+
+export async function isAiCircuitBreakerEnabled(): Promise<boolean> {
+  try {
+    const value = await redis.get(AI_CIRCUIT_BREAKER_KEY);
+    return value === '1';
+  } catch (error) {
+    rootLogger.warn({ err: error }, 'ai_circuit_breaker_read_failed');
+    return false;
+  }
 }
 
 export async function invalidateUserBillingCaches(

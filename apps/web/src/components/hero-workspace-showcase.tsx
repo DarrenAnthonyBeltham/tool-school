@@ -1,6 +1,16 @@
 'use client';
 
-import { Award, CheckCircle2, FileCheck2, GitPullRequest, Sparkles, Terminal, Zap } from 'lucide-react';
+import {
+  Award,
+  CheckCircle2,
+  FileCheck2,
+  GitPullRequest,
+  Pause,
+  Play,
+  Sparkles,
+  Terminal,
+  Zap
+} from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 
 type SceneId = 'rag' | 'quiz' | 'lab';
@@ -33,14 +43,47 @@ const TUTOR_TOKENS =
 export function HeroWorkspaceShowcase() {
   const [activeScene, setActiveScene] = useState<SceneId>('rag');
   const [isPaused, setIsPaused] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [isInView, setIsInView] = useState(true);
+  const [isPageVisible, setIsPageVisible] = useState(true);
   const [typedLength, setTypedLength] = useState(TUTOR_TOKENS.length);
   const [checkedCount, setCheckedCount] = useState(3);
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const tiltRafRef = useRef<number | null>(null);
+  const hasCycledRagRef = useRef(false);
 
-  // Auto-cycle scenes unless user hovers/focuses
+  const effectivelyPaused = isPaused || isHovered || !isInView || !isPageVisible;
+
   useEffect(() => {
-    if (isPaused) {
+    const node = stageRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setIsInView(entries.some((entry) => entry.isIntersecting));
+      },
+      { threshold: 0.05 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const handleVisibility = () => setIsPageVisible(!document.hidden);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (tiltRafRef.current !== null) {
+        window.cancelAnimationFrame(tiltRafRef.current);
+      }
+    };
+  }, []);
+
+  // Auto-cycle scenes unless paused, hovered, off-screen, or tab hidden
+  useEffect(() => {
+    if (effectivelyPaused) {
       return;
     }
     if (
@@ -51,6 +94,7 @@ export function HeroWorkspaceShowcase() {
     }
 
     const timer = window.setInterval(() => {
+      hasCycledRagRef.current = true;
       setActiveScene((current) => {
         const idx = SCENES.findIndex((s) => s.id === current);
         return SCENES[(idx + 1) % SCENES.length]?.id ?? 'rag';
@@ -58,11 +102,11 @@ export function HeroWorkspaceShowcase() {
     }, SCENE_DURATION_MS);
 
     return () => window.clearInterval(timer);
-  }, [isPaused]);
+  }, [effectivelyPaused]);
 
-  // Kinetic token streaming when entering RAG scene
+  // Kinetic token streaming when cycling back into RAG scene (skip on initial paint for LCP/INP)
   useEffect(() => {
-    if (activeScene !== 'rag') {
+    if (activeScene !== 'rag' || !hasCycledRagRef.current) {
       return;
     }
     if (
@@ -80,9 +124,9 @@ export function HeroWorkspaceShowcase() {
           window.clearInterval(interval);
           return TUTOR_TOKENS.length;
         }
-        return Math.min(TUTOR_TOKENS.length, prev + 3);
+        return Math.min(TUTOR_TOKENS.length, prev + 4);
       });
-    }, 28);
+    }, 40);
 
     return () => window.clearInterval(interval);
   }, [activeScene]);
@@ -113,21 +157,36 @@ export function HeroWorkspaceShowcase() {
 
   function handleMouseMove(event: MouseEvent<HTMLDivElement>) {
     const node = stageRef.current;
-    if (!node || window.innerWidth < 1024) {
+    const frame = frameRef.current;
+    if (!node || !frame || window.innerWidth < 1024) {
       return;
     }
     const rect = node.getBoundingClientRect();
     const px = (event.clientX - rect.left) / rect.width - 0.5;
     const py = (event.clientY - rect.top) / rect.height - 0.5;
-    setTilt({
-      rx: Number((-py * 4.5).toFixed(2)),
-      ry: Number((px * 5).toFixed(2))
+    const rx = Number((-py * 4.5).toFixed(2));
+    const ry = Number((px * 5).toFixed(2));
+
+    if (tiltRafRef.current !== null) {
+      window.cancelAnimationFrame(tiltRafRef.current);
+    }
+    tiltRafRef.current = window.requestAnimationFrame(() => {
+      tiltRafRef.current = null;
+      if (frameRef.current) {
+        frameRef.current.style.transform = `perspective(1200px) rotateX(${rx}deg) rotateY(${ry}deg)`;
+      }
     });
   }
 
   function handleMouseLeave() {
-    setIsPaused(false);
-    setTilt({ rx: 0, ry: 0 });
+    setIsHovered(false);
+    if (tiltRafRef.current !== null) {
+      window.cancelAnimationFrame(tiltRafRef.current);
+      tiltRafRef.current = null;
+    }
+    if (frameRef.current) {
+      frameRef.current.style.transform = 'perspective(1200px) rotateX(0deg) rotateY(0deg)';
+    }
   }
 
   const currentMeta = SCENES.find((s) => s.id === activeScene) ?? SCENES[0]!;
@@ -135,7 +194,7 @@ export function HeroWorkspaceShowcase() {
   return (
     <div
       ref={stageRef}
-      onMouseEnter={() => setIsPaused(true)}
+      onMouseEnter={() => setIsHovered(true)}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       className="relative mx-auto w-full max-w-2xl lg:max-w-none"
@@ -172,8 +231,9 @@ export function HeroWorkspaceShowcase() {
 
       {/* Main 3D-tilted Interactive Stage */}
       <div
+        ref={frameRef}
         style={{
-          transform: `perspective(1200px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
+          transform: 'perspective(1200px) rotateX(0deg) rotateY(0deg)',
           transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
         }}
         className="relative overflow-hidden rounded-2xl border border-zinc-800/95 bg-zinc-950 p-1 shadow-2xl shadow-indigo-950/30 ring-1 ring-white/10"
@@ -190,10 +250,20 @@ export function HeroWorkspaceShowcase() {
               {currentMeta.path}
             </span>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
-            <CheckCircle2 className="h-3 w-3" />
-            Live Preview
-          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsPaused((prev) => !prev)}
+              aria-label={isPaused ? 'Resume preview cycling' : 'Pause preview cycling'}
+              className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-100"
+            >
+              {isPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+            </button>
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
+              <CheckCircle2 className="h-3 w-3" />
+              Live Preview
+            </span>
+          </div>
         </div>
 
         {/* Interactive Scene Switcher Pills */}
@@ -211,6 +281,7 @@ export function HeroWorkspaceShowcase() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => {
+                  hasCycledRagRef.current = true;
                   setActiveScene(scene.id);
                   setIsPaused(true);
                 }}
@@ -226,7 +297,7 @@ export function HeroWorkspaceShowcase() {
                   {scene.id === 'lab' && <GitPullRequest className="h-3 w-3 text-emerald-400" />}
                   <span className="truncate">{scene.label}</span>
                 </span>
-                {active && !isPaused && (
+                {active && !effectivelyPaused && (
                   <span
                     key={`${scene.id}-bar`}
                     style={{

@@ -31,15 +31,41 @@ import {
   Upload,
   X
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type ChangeEvent, type KeyboardEvent } from 'react';
+import {
+  useDeferredValue,
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent
+} from 'react';
 import { apiClientFetch, ClientApiError } from '@/lib/api-client';
 import type { StudioChapterRecord, StudioCourseRecord } from '@/lib/api-types';
 import { getIndexStatusVariant } from '@/lib/format';
-import { CourseSettingsDialog } from './course-settings-dialog';
 import { MarkdownRenderer } from './markdown-renderer';
-import { StudioLabsManager } from './studio-labs-manager';
+
+const CourseSettingsDialog = dynamic(
+  () =>
+    import('./course-settings-dialog').then((mod) => ({
+      default: mod.CourseSettingsDialog
+    })),
+  { ssr: false }
+);
+
+const StudioLabsManager = dynamic(
+  () =>
+    import('./studio-labs-manager').then((mod) => ({
+      default: mod.StudioLabsManager
+    })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-64 animate-pulse rounded-xl border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/50" />
+    )
+  }
+);
 
 export function ChapterStudioEditor({
   initialCourse,
@@ -59,6 +85,7 @@ export function ChapterStudioEditor({
   const [title, setTitle] = useState(selectedChapter?.title ?? '');
   const [slug, setSlug] = useState(selectedChapter?.slug ?? '');
   const [contentMd, setContentMd] = useState(selectedChapter?.contentMd ?? '');
+  const deferredContentMd = useDeferredValue(contentMd);
   const [isFreePreview, setIsFreePreview] = useState(selectedChapter?.isFreePreview ?? false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -672,7 +699,7 @@ export function ChapterStudioEditor({
                         className="min-h-120 font-mono text-xs leading-relaxed"
                       />
                       <div className="min-h-120 overflow-y-auto rounded-lg border border-zinc-200 bg-[#FAFAFA] p-5 dark:border-zinc-800 dark:bg-zinc-950">
-                        <MarkdownRenderer content={contentMd} />
+                        <MarkdownRenderer content={deferredContentMd} />
                       </div>
                     </div>
                   </TabsContent>
@@ -688,7 +715,7 @@ export function ChapterStudioEditor({
 
                   <TabsContent value="preview">
                     <div className="min-h-130 rounded-lg border border-zinc-200 bg-[#FAFAFA] p-6 dark:border-zinc-800 dark:bg-zinc-950">
-                      <MarkdownRenderer content={contentMd} />
+                      <MarkdownRenderer content={deferredContentMd} />
                     </div>
                   </TabsContent>
                 </Tabs>

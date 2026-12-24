@@ -1,10 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { NotificationChannel, NotificationEventType } from '@tool-school/shared';
+import type {
+  NotificationChannel,
+  NotificationEventType,
+  PlanTier
+} from '@tool-school/shared';
 import { Queue } from 'bullmq';
 import { env } from '../env';
+import { rootLogger } from './logger';
 import { redis } from './redis';
 
 export const INDEX_CHAPTER_QUEUE_NAME = 'index-chapter';
+export const CHAT_POSTPROCESS_QUEUE_NAME = 'chat-postprocess';
 export const NOTIFICATION_QUEUE_NAME = 'notification-dispatch';
 export const PROGRESS_NUDGE_QUEUE_NAME = 'progress-nudge-sweep';
 export const SUBSCRIPTION_LIFECYCLE_QUEUE_NAME = 'subscription-lifecycle-sweep';
@@ -14,6 +20,19 @@ export interface IndexChapterJobData {
   courseId: string;
   chapterId: string;
   courseSlug?: string;
+  force?: boolean;
+}
+
+export interface ChatPostprocessJobData {
+  threadId: string;
+  messageId: string;
+  userId: string;
+  courseId: string | null;
+  planTier: PlanTier;
+  modelId: string;
+  openRouterGenerationId?: string | null;
+  promptTokens: number;
+  completionTokens: number;
 }
 
 export interface NotificationReceiptInfo {
@@ -81,6 +100,22 @@ export const indexChapterQueue = new Queue<IndexChapterJobData>(
   }
 );
 
+export const chatPostprocessQueue = new Queue<ChatPostprocessJobData>(
+  CHAT_POSTPROCESS_QUEUE_NAME,
+  {
+    connection: bullMqConnection,
+    defaultJobOptions: {
+      attempts: 3,
+      backoff: {
+        type: 'exponential',
+        delay: 2000
+      },
+      removeOnComplete: 200,
+      removeOnFail: 500
+    }
+  }
+);
+
 export const notificationQueue = new Queue<NotificationJobData>(
   NOTIFICATION_QUEUE_NAME,
   {
@@ -136,6 +171,23 @@ export async function enqueueChapterIndexJob(
     jobId: `chapter-${data.chapterId}-${Date.now()}`
   });
   return String(job.id);
+}
+
+export async function enqueueChatPostprocessJob(
+  data: ChatPostprocessJobData
+): Promise<string | null> {
+  try {
+    const job = await chatPostprocessQueue.add('chat-postprocess', data, {
+      jobId: `chat-post-${data.messageId}`
+    });
+    return String(job.id);
+  } catch (error) {
+    rootLogger.warn(
+      { err: error, threadId: data.threadId, messageId: data.messageId },
+      'chat_postprocess_enqueue_failed'
+    );
+    return null;
+  }
 }
 
 export async function enqueueNotificationJob(

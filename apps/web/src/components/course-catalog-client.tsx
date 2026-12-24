@@ -393,9 +393,15 @@ export function CourseCatalogClient({
               isPending ? 'opacity-60' : 'opacity-100'
             }`}
           >
-            {courses.map((course) => (
-              <CourseCard key={course.id} course={course} />
-            ))}
+            {courses.map((course, idx) =>
+              idx >= 3 ? (
+                <div key={course.id} className="cv-auto-card h-full">
+                  <CourseCard course={course} />
+                </div>
+              ) : (
+                <CourseCard key={course.id} course={course} />
+              )
+            )}
           </div>
 
           {pagination.totalPages > 1 && (

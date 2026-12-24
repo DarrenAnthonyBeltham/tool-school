@@ -1,8 +1,11 @@
 import { AppError } from '@tool-school/shared';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
+import { secureHeaders } from 'hono/secure-headers';
 import { env } from './env';
 import { auth } from './lib/auth';
+import { enforceFixedWindowRateLimit, extractClientIp } from './lib/rate-limit';
 import { sessionMiddleware } from './middleware/auth';
 import { errorHandler } from './middleware/error-handler';
 import { requestContextMiddleware } from './middleware/request-context';
@@ -30,12 +33,27 @@ export function createApp() {
   const normalizedOrigin = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
 
   app.use('*', requestContextMiddleware);
+  app.use('*', secureHeaders());
+
+  app.use(
+    '/api/*',
+    bodyLimit({
+      maxSize: 512 * 1024,
+      onError: () => {
+        throw new AppError(
+          'VALIDATION_ERROR',
+          413,
+          'Request payload exceeds maximum allowed size of 512KB'
+        );
+      }
+    })
+  );
 
   app.use(
     '/api/*',
     cors({
       origin: normalizedOrigin,
-      allowHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
+      allowHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'Idempotency-Key'],
       exposeHeaders: [
         'X-Request-Id',
         'X-RateLimit-Limit',
@@ -44,14 +62,30 @@ export function createApp() {
         'X-Quota-Remaining',
         'X-Quota-Reset',
         'X-Plan-Tier',
-        'X-Rag-TopK'
+        'X-Rag-TopK',
+        'X-Thread-Id',
+        'Retry-After'
       ],
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      credentials: true
+      credentials: true,
+      maxAge: 600
     })
   );
 
   app.route('/api/webhooks', webhookRoutes);
+
+  app.use('/api/auth/*', async (c, next) => {
+    if (c.req.method === 'POST') {
+      const ip = extractClientIp(c.req.raw.headers);
+      await enforceFixedWindowRateLimit({
+        key: `ts:auth:rl:${ip}`,
+        limit: 60,
+        windowSeconds: 60,
+        message: 'Too many authentication requests from this IP. Please retry in a minute.'
+      });
+    }
+    await next();
+  });
 
   app.on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(c.req.raw));
 

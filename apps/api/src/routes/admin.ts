@@ -1,13 +1,6 @@
+import { timingSafeEqual } from 'node:crypto';
 import {
-  analyticsEvents,
-  courseLabs,
-  courseReviews,
-  courses,
-  labSubmissions,
-  promoCodes,
-  users
-} from '@tool-school/db';
-import {
+  adminRagReindexSchema,
   AppError,
   createPromoCodeSchema,
   moderateCourseReviewSchema,
@@ -16,17 +9,113 @@ import {
   updateUserRoleSchema
 } from '@tool-school/shared';
 import { and, desc, eq, gte, ilike, isNotNull, lt, or, sql } from 'drizzle-orm';
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { env } from '../env';
 import { db } from '../lib/db';
 import { enqueueLifecycleNotification } from '../lib/notifications';
+import { enqueueChapterIndexJob } from '../lib/queue';
 import { parseJsonBody, parseUuidParam } from '../lib/validation';
 import { getAuthenticatedUser, requireRole } from '../middleware/auth';
 import type { AppBindings } from '../types';
+import {
+  analyticsEvents,
+  chapters,
+  courseLabs,
+  courseReviews,
+  courses,
+  labSubmissions,
+  promoCodes,
+  users
+} from '@tool-school/db';
 
 export const adminRoutes = new Hono<AppBindings>();
 
 const LAB_REVIEW_SLA_HOURS = 48;
+
+function hasValidReindexSecret(provided: string | undefined): boolean {
+  const expected = env.RAG_REINDEX_SECRET;
+  if (!expected || !provided) {
+    return false;
+  }
+  const providedBuf = Buffer.from(provided);
+  const expectedBuf = Buffer.from(expected);
+  if (providedBuf.length !== expectedBuf.length) {
+    return false;
+  }
+  return timingSafeEqual(providedBuf, expectedBuf);
+}
+
+const requireAdminOrReindexSecret: MiddlewareHandler<AppBindings> = async (c, next) => {
+  if (hasValidReindexSecret(c.req.header('x-reindex-secret'))) {
+    await next();
+    return;
+  }
+
+  const user = c.get('user');
+  if (!user) {
+    throw new AppError(
+      'UNAUTHORIZED',
+      401,
+      'Authentication is required to access this resource'
+    );
+  }
+  if (user.role !== 'ADMIN') {
+    throw new AppError(
+      'FORBIDDEN',
+      403,
+      'You do not have permission to perform this action'
+    );
+  }
+  await next();
+};
+
+adminRoutes.post('/rag/reindex', requireAdminOrReindexSecret, async (c) => {
+  const body = await parseJsonBody(c, adminRagReindexSchema);
+  const conditions = [];
+
+  if (body.courseId) {
+    conditions.push(eq(chapters.courseId, body.courseId));
+  }
+  if (body.chapterId) {
+    conditions.push(eq(chapters.id, body.chapterId));
+  }
+
+  const baseQuery = db
+    .select({
+      chapterId: chapters.id,
+      courseId: chapters.courseId,
+      courseSlug: courses.slug
+    })
+    .from(chapters)
+    .innerJoin(courses, eq(chapters.courseId, courses.id));
+
+  const targets =
+    conditions.length > 0 ? await baseQuery.where(and(...conditions)) : await baseQuery;
+
+  if ((body.courseId || body.chapterId) && targets.length === 0) {
+    throw new AppError('NOT_FOUND', 404, 'No matching chapters found to reindex');
+  }
+
+  const jobIds = await Promise.all(
+    targets.map((target) =>
+      enqueueChapterIndexJob({
+        courseId: target.courseId,
+        chapterId: target.chapterId,
+        courseSlug: target.courseSlug,
+        force: body.force
+      })
+    )
+  );
+
+  return c.json(
+    {
+      enqueuedCount: jobIds.length,
+      jobIds,
+      force: body.force
+    },
+    202
+  );
+});
 
 adminRoutes.use('*', requireRole(['ADMIN']));
 

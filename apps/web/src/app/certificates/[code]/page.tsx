@@ -3,6 +3,7 @@ import { Award, CheckCircle2, Terminal } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { cache } from 'react';
 import { CertificateActions } from '@/components/certificate-actions';
 import { apiPublicServerFetch } from '@/lib/api-server';
 import type { CertificateRecord } from '@/lib/api-types';
@@ -15,15 +16,19 @@ interface VerifyCertificateResponse {
   certificate: CertificateRecord;
 }
 
+const getCertificateCached = cache(async (code: string) =>
+  apiPublicServerFetch<VerifyCertificateResponse>(
+    `/api/certificates/${encodeURIComponent(code)}`
+  ).catch(() => null)
+);
+
 export async function generateMetadata({
   params
 }: {
   params: Promise<{ code: string }>;
 }): Promise<Metadata> {
   const { code } = await params;
-  const data = await apiPublicServerFetch<VerifyCertificateResponse>(
-    `/api/certificates/${encodeURIComponent(code)}`
-  ).catch(() => null);
+  const data = await getCertificateCached(code);
 
   if (!data) {
     return {
@@ -45,9 +50,7 @@ export default async function CertificateVerificationPage({
   params: Promise<{ code: string }>;
 }) {
   const { code } = await params;
-  const data = await apiPublicServerFetch<VerifyCertificateResponse>(
-    `/api/certificates/${encodeURIComponent(code)}`
-  ).catch(() => null);
+  const data = await getCertificateCached(code);
 
   if (!data?.certificate) {
     notFound();

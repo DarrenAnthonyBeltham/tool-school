@@ -1,6 +1,7 @@
-import { desc } from 'drizzle-orm';
+import { desc, sql, type SQL } from 'drizzle-orm';
 import {
   boolean,
+  customType,
   index,
   integer,
   jsonb,
@@ -11,6 +12,12 @@ import {
   uuid,
   vector
 } from 'drizzle-orm/pg-core';
+
+const tsvector = customType<{ data: string }>({
+  dataType() {
+    return 'tsvector';
+  }
+});
 import type { ChapterChunkMetadata } from '@tool-school/shared';
 import { users } from './auth';
 import {
@@ -79,14 +86,20 @@ export const chapterChunks = pgTable(
       .references(() => chapters.id, { onDelete: 'cascade' }),
     chunkIndex: integer('chunk_index').notNull(),
     content: text('content').notNull(),
+    contentHash: text('content_hash'),
     metadataJson: jsonb('metadata_json').$type<ChapterChunkMetadata>().notNull(),
-    embedding: vector('embedding', { dimensions: 1536 }).notNull()
+    embedding: vector('embedding', { dimensions: 1536 }).notNull(),
+    searchVector: tsvector('search_vector').generatedAlwaysAs(
+      (): SQL => sql`to_tsvector('english', "content")`
+    ),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
   },
   (table) => [
     index('chapter_chunks_embedding_hnsw_idx').using(
       'hnsw',
       table.embedding.op('vector_cosine_ops')
     ),
+    index('chapter_chunks_search_vector_gin_idx').using('gin', table.searchVector),
     index('chapter_chunks_course_id_idx').on(table.courseId),
     index('chapter_chunks_chapter_id_idx').on(table.chapterId)
   ]

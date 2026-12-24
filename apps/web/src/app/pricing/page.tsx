@@ -5,7 +5,8 @@ import { PricingPlansClient } from '@/components/pricing-plans-client';
 import {
   apiAuthServerFetch,
   apiPublicServerFetch,
-  getServerSession
+  getServerSession,
+  hasServerSessionCookie
 } from '@/lib/api-server';
 import type { BillingOverviewResponse, BillingPlansResponse } from '@/lib/api-types';
 
@@ -18,11 +19,17 @@ export const metadata: Metadata = {
 };
 
 export default async function PricingPage() {
-  const [plansPayload, session] = await Promise.all([
+  const hasCookie = await hasServerSessionCookie();
+  const [plansPayload, session, overview] = await Promise.all([
     apiPublicServerFetch<BillingPlansResponse>('/api/billing/plans', {
       revalidate: 60
     }).catch(() => null),
-    getServerSession().catch(() => null)
+    hasCookie ? getServerSession().catch(() => null) : Promise.resolve(null),
+    hasCookie
+      ? apiAuthServerFetch<BillingOverviewResponse>('/api/billing/overview').catch(
+          () => null
+        )
+      : Promise.resolve(null)
   ]);
 
   if (!plansPayload) {
@@ -47,12 +54,6 @@ export default async function PricingPage() {
       </div>
     );
   }
-
-  const overview = session
-    ? await apiAuthServerFetch<BillingOverviewResponse>('/api/billing/overview').catch(
-        () => null
-      )
-    : null;
 
   return (
     <PricingPlansClient

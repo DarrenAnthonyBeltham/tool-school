@@ -3,7 +3,7 @@ import Link from 'next/link';
 
 export function SiteFooter() {
   return (
-    <footer className="mt-auto border-t border-zinc-200/80 bg-white dark:border-zinc-800/80 dark:bg-zinc-950">
+    <footer className="cv-auto-section mt-auto border-t border-zinc-200/80 bg-white dark:border-zinc-800/80 dark:bg-zinc-950">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-3 lg:col-span-2">

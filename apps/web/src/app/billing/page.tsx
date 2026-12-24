@@ -32,15 +32,42 @@ import {
   X,
   Zap
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { ManagePlanDialog } from '@/components/manage-plan-dialog';
-import { NotificationPreferencesCard } from '@/components/notification-preferences-card';
-import { PaymentSuccessModal } from '@/components/payment-success-modal';
 import { getPublicApiUrl } from '@/lib/api-client';
 import type { BillingOverviewResponse } from '@/lib/api-types';
 import { formatIdr } from '@/lib/format';
+
+const ManagePlanDialog = dynamic(
+  () =>
+    import('@/components/manage-plan-dialog').then((mod) => ({
+      default: mod.ManagePlanDialog
+    })),
+  { ssr: false }
+);
+
+const NotificationPreferencesCard = dynamic(
+  () =>
+    import('@/components/notification-preferences-card').then((mod) => ({
+      default: mod.NotificationPreferencesCard
+    })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-44 animate-pulse rounded-2xl border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/50" />
+    )
+  }
+);
+
+const PaymentSuccessModal = dynamic(
+  () =>
+    import('@/components/payment-success-modal').then((mod) => ({
+      default: mod.PaymentSuccessModal
+    })),
+  { ssr: false }
+);
 
 interface PendingCheckoutCourse {
   id: string;
@@ -50,12 +77,14 @@ interface PendingCheckoutCourse {
   chapterCount?: number;
 }
 
+const billingDateFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric'
+});
+
 function formatDate(iso: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric'
-  }).format(new Date(iso));
+  return billingDateFormatter.format(new Date(iso));
 }
 
 function getTierIcon(tier: PlanTier) {
@@ -348,7 +377,7 @@ export default function BillingPage() {
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-10 sm:px-6">
       <PaymentSuccessModal onSettled={loadOverview} />
 
-      {overview && (
+      {overview && managePlanOpen && (
         <ManagePlanDialog
           open={managePlanOpen}
           onOpenChange={setManagePlanOpen}

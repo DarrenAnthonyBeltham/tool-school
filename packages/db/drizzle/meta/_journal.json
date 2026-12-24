@@ -57,6 +57,27 @@
       "when": 1797131546265,
       "tag": "0007_notes_bookmarks_and_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798094604733,
+      "tag": "0008_enable_pgvector",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798094612066,
+      "tag": "0009_chatbot_threads_and_hybrid_rag",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798102569250,
+      "tag": "0010_hardening_indexes",
+      "breakpoints": true
     }
   ]
 }

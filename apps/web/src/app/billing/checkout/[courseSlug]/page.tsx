@@ -2,7 +2,11 @@ import { Button } from '@tool-school/ui';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { BillingPortalClient } from '@/components/billing-portal-client';
-import { apiAuthServerFetch, getServerSession } from '@/lib/api-server';
+import {
+  apiAuthServerFetch,
+  getServerSession,
+  hasServerSessionCookie
+} from '@/lib/api-server';
 import type { BillingOverviewResponse, CourseDetailResponse } from '@/lib/api-types';
 
 export default async function BillingCheckoutCoursePage({
@@ -11,16 +15,20 @@ export default async function BillingCheckoutCoursePage({
   params: Promise<{ courseSlug: string }>;
 }) {
   const { courseSlug } = await params;
-  const user = await getServerSession();
+  const hasCookie = await hasServerSessionCookie();
+  if (!hasCookie) {
+    redirect(`/login?next=${encodeURIComponent(`/billing/checkout/${courseSlug}`)}`);
+  }
+
+  const [user, overview, checkoutCourse] = await Promise.all([
+    getServerSession(),
+    apiAuthServerFetch<BillingOverviewResponse>('/api/billing/overview').catch(() => null),
+    apiAuthServerFetch<CourseDetailResponse>(`/api/courses/${courseSlug}`).catch(() => null)
+  ]);
 
   if (!user) {
     redirect(`/login?next=${encodeURIComponent(`/billing/checkout/${courseSlug}`)}`);
   }
-
-  const [overview, checkoutCourse] = await Promise.all([
-    apiAuthServerFetch<BillingOverviewResponse>('/api/billing/overview').catch(() => null),
-    apiAuthServerFetch<CourseDetailResponse>(`/api/courses/${courseSlug}`).catch(() => null)
-  ]);
 
   if (!checkoutCourse) {
     notFound();

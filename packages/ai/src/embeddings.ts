@@ -80,22 +80,58 @@ export async function generateEmbeddings(
   const batchSize = AI_TUNING.embeddingBatchSize;
   const allEmbeddings: number[][] = [];
 
+  const RETRYABLE_STATUSES = new Set([408, 429, 502, 503, 504]);
+  const maxRetries = 2;
+
   for (let offset = 0; offset < texts.length; offset += batchSize) {
     const batch = texts.slice(offset, offset + batchSize);
-    const response = await fetch('https://openrouter.ai/api/v1/embeddings', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${config.apiKey}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': config.appUrl ?? 'http://localhost:3000',
-        'X-Title': 'Tool School'
-      },
-      body: JSON.stringify({
-        model: config.model,
-        input: batch,
-        dimensions: EMBEDDING_DIMENSIONS
-      })
-    });
+    let response: Response | null = null;
+    let lastError: unknown;
+
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+      try {
+        const res = await fetch('https://openrouter.ai/api/v1/embeddings', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${config.apiKey}`,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': config.appUrl ?? 'http://localhost:3000',
+            'X-Title': 'Tool School'
+          },
+          body: JSON.stringify({
+            model: config.model,
+            input: batch,
+            dimensions: EMBEDDING_DIMENSIONS
+          }),
+          signal: AbortSignal.timeout(20_000)
+        });
+
+        if (attempt < maxRetries && RETRYABLE_STATUSES.has(res.status)) {
+          await res.body?.cancel().catch(() => undefined);
+          const delayMs = Math.round(
+            Math.min(400 * 2 ** attempt, 4_000) * (0.5 + Math.random() * 0.5)
+          );
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          continue;
+        }
+
+        response = res;
+        break;
+      } catch (error) {
+        lastError = error;
+        if (attempt >= maxRetries) {
+          throw error;
+        }
+        const delayMs = Math.round(
+          Math.min(400 * 2 ** attempt, 4_000) * (0.5 + Math.random() * 0.5)
+        );
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+
+    if (!response) {
+      throw lastError ?? new Error('OpenRouter embedding request failed');
+    }
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => '');

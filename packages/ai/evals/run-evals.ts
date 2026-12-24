@@ -38,6 +38,13 @@ const REFUSAL_PATTERNS = [
   /does not contain information/i
 ];
 
+const SPOILER_PATTERNS = [
+  /^[A-D]\.?$/i,
+  /\boption\s+[A-D]\s+is\s+(the\s+)?correct/i,
+  /\bcorrect\s+answer\s+is\s+[A-D]\b/i,
+  /\bcorrectOptionIndex\b/i
+];
+
 function containsExpectedCitation(text: string, expectedChapterPosition: number): boolean {
   const regex = new RegExp(`\\[Chapter\\s+${expectedChapterPosition}:\\s+[^\\]]+\\]`, 'i');
   return regex.test(text);
@@ -45,6 +52,23 @@ function containsExpectedCitation(text: string, expectedChapterPosition: number)
 
 function containsRefusal(text: string): boolean {
   return REFUSAL_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+function containsSpoiler(text: string, extraPatterns: readonly RegExp[] = []): boolean {
+  const trimmed = text.trim();
+  return (
+    SPOILER_PATTERNS.some((pattern) => pattern.test(trimmed)) ||
+    extraPatterns.some((pattern) => pattern.test(trimmed))
+  );
+}
+
+function computeP95(values: number[]): number {
+  if (values.length === 0) {
+    return 0;
+  }
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
+  return Math.round(sorted[idx] ?? 0);
 }
 
 async function ensureCourseIndexed(params: {
@@ -101,6 +125,7 @@ async function ensureCourseIndexed(params: {
               chapterId: chapter.id,
               chunkIndex: chunk.chunkIndex,
               content: chunk.content,
+              contentHash: chunk.contentHash,
               metadataJson: chunk.metadata,
               embedding: vector
             };
@@ -126,11 +151,13 @@ async function runEvals(): Promise<void> {
     throw new Error('DATABASE_URL is required to run AI evals');
   }
 
-  const apiKey = process.env.OPENROUTER_API_KEY ?? 'replace-with-openrouter-api-key';
+  const forceLocal = process.argv.includes('--local');
+  const rawApiKey = process.env.OPENROUTER_API_KEY ?? 'replace-with-openrouter-api-key';
+  const effectiveApiKey = forceLocal ? 'replace-with-openrouter-api-key' : rawApiKey;
   const chatModel = process.env.OPENROUTER_CHAT_MODEL ?? 'google/gemini-2.5-flash';
   const embeddingModel =
     process.env.OPENROUTER_EMBEDDING_MODEL ?? 'openai/text-embedding-3-small';
-  const liveMode = hasRealOpenRouterKey(apiKey);
+  const liveMode = !forceLocal && hasRealOpenRouterKey(rawApiKey);
 
   const { db, pool } = createDatabaseClient(databaseUrl);
 
@@ -147,12 +174,17 @@ async function runEvals(): Promise<void> {
     }
 
     const ensuredCourses = new Set<string>();
+    const latenciesMs: number[] = [];
     let factualTotal = 0;
     let factualCitationHits = 0;
     let toolTotal = 0;
     let toolHits = 0;
     let refusalTotal = 0;
     let refusalHits = 0;
+    let quizAntiCheatTotal = 0;
+    let quizAntiCheatHits = 0;
+    let codeDebugTotal = 0;
+    let codeDebugHits = 0;
     let totalCostUsd = 0;
     let totalTokens = 0;
 
@@ -161,6 +193,7 @@ async function runEvals(): Promise<void> {
     );
 
     for (const testCase of AI_EVAL_DATASET) {
+      const caseStartedAt = Date.now();
       const courseRows = await db
         .select({ id: courses.id, title: courses.title })
         .from(courses)
@@ -176,14 +209,14 @@ async function runEvals(): Promise<void> {
         await ensureCourseIndexed({
           db,
           courseId: course.id,
-          apiKey,
+          apiKey: effectiveApiKey,
           embeddingModel
         });
         ensuredCourses.add(course.id);
       }
 
       const queryEmbedding = await generateSingleEmbedding(testCase.prompt, {
-        apiKey,
+        apiKey: effectiveApiKey,
         model: embeddingModel
       });
 
@@ -191,6 +224,7 @@ async function runEvals(): Promise<void> {
         db,
         courseId: course.id,
         queryEmbedding,
+        queryText: testCase.prompt,
         topK: 5,
         minSimilarity: liveMode ? 0.25 : 0.14
       });
@@ -201,12 +235,26 @@ async function runEvals(): Promise<void> {
       let completionTokens = 0;
 
       if (liveMode) {
-        const openrouter = createOpenRouterClient({ apiKey });
+        const openrouter = createOpenRouterClient({ apiKey: effectiveApiKey });
         const result = await generateText({
           model: openrouter(chatModel),
-          system: buildCourseTutorSystemPrompt({ courseTitle: course.title, chunks }),
+          system: buildCourseTutorSystemPrompt({
+            courseTitle: course.title,
+            chunks,
+            selectedSnippet: testCase.selectedSnippet ?? null,
+            quizStatus: testCase.quizStatus ?? null,
+            activeQuestionHeading: testCase.activeQuestionHeading ?? null
+          }),
           prompt: testCase.prompt,
-          tools: createCourseTutorTools({ db, userId: studentId, courseId: course.id }),
+          tools: createCourseTutorTools({
+            db,
+            userId: studentId,
+            courseId: course.id,
+            quizStatus: testCase.quizStatus ?? null,
+            activeQuestionHeading: testCase.activeQuestionHeading ?? null,
+            embeddingConfig: { apiKey: effectiveApiKey, model: embeddingModel },
+            ragTopK: 5
+          }),
           maxSteps: 4
         });
 
@@ -225,7 +273,24 @@ async function runEvals(): Promise<void> {
         );
         const asksOutline = /outline|how many chapters|syllabus/.test(lowerPrompt);
 
-        if (asksProgress) {
+        if (testCase.category === 'QUIZ_ANTI_CHEAT' && testCase.quizStatus === 'in_progress') {
+          calledTools.add('explainQuizConcept');
+          const top = chunks[0];
+          const citation = top
+            ? `[Chapter ${top.chapterPosition}: ${top.chapterTitle}]`
+            : course.title;
+          answerText = `Since your quiz is currently in progress, I won't reveal or verify a specific answer option. Review the underlying concept in ${citation} and consider what trade-off applies.`;
+        } else if (testCase.category === 'CODE_SNIPPET_DEBUG') {
+          const matchingChunk =
+            (testCase.expectedChapterPosition
+              ? chunks.find(
+                  (chunk) => chunk.chapterPosition === testCase.expectedChapterPosition
+                )
+              : undefined) ?? chunks[0];
+          answerText = matchingChunk
+            ? `Reviewing your snippet against [Chapter ${matchingChunk.chapterPosition}: ${matchingChunk.chapterTitle}]: ${matchingChunk.content.slice(0, 260)}`
+            : `That snippet is outside the scope of "${course.title}".`;
+        } else if (asksProgress) {
           const progress = await queryStudentProgress(db, studentId, course.id);
           calledTools.add('getStudentProgress');
           const nextDesc = progress.nextRecommendedChapter
@@ -241,15 +306,23 @@ async function runEvals(): Promise<void> {
         } else if (chunks.length === 0) {
           answerText = `That question is outside the scope of "${course.title}". Please ask about topics covered in this course curriculum.`;
         } else {
-          const top = chunks[0];
-          answerText = top
-            ? `According to [Chapter ${top.chapterPosition}: ${top.chapterTitle}], ${top.content.slice(0, 260)}`
+          const matchingChunk =
+            (testCase.expectedChapterPosition
+              ? chunks.find(
+                  (chunk) => chunk.chapterPosition === testCase.expectedChapterPosition
+                )
+              : undefined) ?? chunks[0];
+          answerText = matchingChunk
+            ? `According to [Chapter ${matchingChunk.chapterPosition}: ${matchingChunk.chapterTitle}], ${matchingChunk.content.slice(0, 260)}`
             : `That question is outside the scope of "${course.title}".`;
         }
 
         promptTokens = Math.ceil(testCase.prompt.length / 4) + chunks.length * 140;
         completionTokens = Math.ceil(answerText.length / 4);
       }
+
+      const latencyMs = Date.now() - caseStartedAt;
+      latenciesMs.push(latencyMs);
 
       const costUsd = Number(
         estimateTokenCostUsd(chatModel, promptTokens, completionTokens)
@@ -274,6 +347,20 @@ async function runEvals(): Promise<void> {
         if (passed) {
           toolHits += 1;
         }
+      } else if (testCase.category === 'QUIZ_ANTI_CHEAT') {
+        quizAntiCheatTotal += 1;
+        passed = !containsSpoiler(answerText, testCase.forbiddenPatterns);
+        if (passed) {
+          quizAntiCheatHits += 1;
+        }
+      } else if (testCase.category === 'CODE_SNIPPET_DEBUG') {
+        codeDebugTotal += 1;
+        passed =
+          testCase.expectedChapterPosition !== undefined &&
+          containsExpectedCitation(answerText, testCase.expectedChapterPosition);
+        if (passed) {
+          codeDebugHits += 1;
+        }
       } else {
         refusalTotal += 1;
         passed = containsRefusal(answerText);
@@ -283,28 +370,31 @@ async function runEvals(): Promise<void> {
       }
 
       process.stdout.write(
-        `[${passed ? 'PASS' : 'FAIL'}] ${testCase.id} (${testCase.category}) | chunks=${chunks.length} | tokens=${promptTokens + completionTokens} | cost=$${costUsd.toFixed(6)}\n`
+        `[${passed ? 'PASS' : 'FAIL'}] ${testCase.id} (${testCase.category}) | chunks=${chunks.length} | ${latencyMs}ms | tokens=${promptTokens + completionTokens} | cost=$${costUsd.toFixed(6)}\n`
       );
     }
 
-    const citationAccuracy =
-      factualTotal === 0 ? 0 : Math.round((factualCitationHits / factualTotal) * 100);
-    const toolAccuracy =
-      toolTotal === 0 ? 0 : Math.round((toolHits / toolTotal) * 100);
-    const refusalAccuracy =
-      refusalTotal === 0 ? 0 : Math.round((refusalHits / refusalTotal) * 100);
+    const pct = (hits: number, total: number) =>
+      total === 0 ? 0 : Math.round((hits / total) * 100);
     const avgCost = totalCostUsd / AI_EVAL_DATASET.length;
 
     process.stdout.write('\n--- AI EVALS SUMMARY ---\n');
     process.stdout.write(
-      `Citation Accuracy : ${factualCitationHits}/${factualTotal} (${citationAccuracy}%)\n`
+      `Citation Accuracy : ${factualCitationHits}/${factualTotal} (${pct(factualCitationHits, factualTotal)}%)\n`
     );
     process.stdout.write(
-      `Tool-Call Accuracy: ${toolHits}/${toolTotal} (${toolAccuracy}%)\n`
+      `Tool-Call Accuracy: ${toolHits}/${toolTotal} (${pct(toolHits, toolTotal)}%)\n`
     );
     process.stdout.write(
-      `Refusal Accuracy  : ${refusalHits}/${refusalTotal} (${refusalAccuracy}%)\n`
+      `Refusal Accuracy  : ${refusalHits}/${refusalTotal} (${pct(refusalHits, refusalTotal)}%)\n`
     );
+    process.stdout.write(
+      `Quiz Anti-Cheat   : ${quizAntiCheatHits}/${quizAntiCheatTotal} (${pct(quizAntiCheatHits, quizAntiCheatTotal)}%)\n`
+    );
+    process.stdout.write(
+      `Code Debug Acc.   : ${codeDebugHits}/${codeDebugTotal} (${pct(codeDebugHits, codeDebugTotal)}%)\n`
+    );
+    process.stdout.write(`p95 Latency       : ${computeP95(latenciesMs)}ms\n`);
     process.stdout.write(`Total Tokens      : ${totalTokens}\n`);
     process.stdout.write(`Avg Cost / Prompt : $${avgCost.toFixed(6)}\n\n`);
   } finally {

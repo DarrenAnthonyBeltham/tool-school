@@ -58,6 +58,26 @@ describe('Hono API integration contracts', () => {
           messages: [{ role: 'user', content: 'Hello' }]
         })
       }),
+      app.request('/api/ai/threads'),
+      app.request('/api/ai/threads/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+      app.request('/api/ai/threads/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Renamed thread' })
+      }),
+      app.request('/api/ai/threads/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', {
+        method: 'DELETE'
+      }),
+      app.request('/api/ai/messages/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rating: 'up' })
+      }),
+      app.request('/api/admin/rag/reindex', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force: false })
+      }),
       app.request('/api/ai/summary', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
