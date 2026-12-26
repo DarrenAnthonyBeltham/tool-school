@@ -2,8 +2,10 @@ import { timingSafeEqual } from 'node:crypto';
 import {
   adminRagReindexSchema,
   AppError,
+  auditLogQuerySchema,
   createPromoCodeSchema,
   moderateCourseReviewSchema,
+  processPayoutRequestSchema,
   reviewLabSubmissionSchema,
   togglePromoCodeSchema,
   updateUserRoleSchema
@@ -11,18 +13,22 @@ import {
 import { and, desc, eq, gte, ilike, isNotNull, lt, or, sql } from 'drizzle-orm';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { env } from '../env';
+import { recordAuditLog } from '../lib/audit';
 import { db } from '../lib/db';
 import { enqueueLifecycleNotification } from '../lib/notifications';
 import { enqueueChapterIndexJob } from '../lib/queue';
-import { parseJsonBody, parseUuidParam } from '../lib/validation';
+import { extractClientIp } from '../lib/rate-limit';
+import { parseJsonBody, parseQueryParams, parseUuidParam } from '../lib/validation';
 import { getAuthenticatedUser, requireRole } from '../middleware/auth';
 import type { AppBindings } from '../types';
 import {
   analyticsEvents,
+  auditLogs,
   chapters,
   courseLabs,
   courseReviews,
   courses,
+  creatorPayoutRequests,
   labSubmissions,
   promoCodes,
   users
@@ -106,6 +112,15 @@ adminRoutes.post('/rag/reindex', requireAdminOrReindexSecret, async (c) => {
       })
     )
   );
+
+  await recordAuditLog({
+    actorId: c.get('user')?.id ?? null,
+    action: 'RAG_REINDEX_TRIGGERED',
+    targetType: body.chapterId ? 'chapter' : body.courseId ? 'course' : 'catalog',
+    targetId: body.chapterId ?? body.courseId ?? null,
+    metadata: { enqueuedCount: jobIds.length, force: body.force },
+    ipAddress: extractClientIp(c.req.raw.headers)
+  });
 
   return c.json(
     {
@@ -253,6 +268,15 @@ adminRoutes.patch('/moderation/labs/:submissionId', async (c) => {
     templateParams: [record.studentName, record.labTitle, learnUrl]
   });
 
+  await recordAuditLog({
+    actorId: c.get('user')?.id ?? null,
+    action: 'LAB_ADMIN_OVERRIDE',
+    targetType: 'lab_submission',
+    targetId: submissionId,
+    metadata: { status: body.status, labTitle: record.labTitle },
+    ipAddress: extractClientIp(c.req.raw.headers)
+  });
+
   return c.json({ submission: updated[0] });
 });
 
@@ -297,6 +321,15 @@ adminRoutes.patch('/moderation/reviews/:reviewId', async (c) => {
   if (!updated[0]) {
     throw new AppError('NOT_FOUND', 404, 'Review not found');
   }
+
+  await recordAuditLog({
+    actorId: c.get('user')?.id ?? null,
+    action: 'REVIEW_MODERATED',
+    targetType: 'course_review',
+    targetId: reviewId,
+    metadata: { isHidden: body.isHidden },
+    ipAddress: extractClientIp(c.req.raw.headers)
+  });
 
   return c.json({ review: updated[0] });
 });
@@ -385,6 +418,15 @@ adminRoutes.patch('/users/:userId/role', async (c) => {
     throw new AppError('NOT_FOUND', 404, 'User not found');
   }
 
+  await recordAuditLog({
+    actorId: actor.id,
+    action: 'USER_ROLE_UPDATED',
+    targetType: 'user',
+    targetId: userId,
+    metadata: { nextRole: body.role, email: updated[0].email },
+    ipAddress: extractClientIp(c.req.raw.headers)
+  });
+
   return c.json({ user: updated[0] });
 });
 
@@ -419,6 +461,19 @@ adminRoutes.post('/promos', async (c) => {
     throw new AppError('CONFLICT', 409, `Promo code ${body.code} already exists`);
   }
 
+  await recordAuditLog({
+    actorId: c.get('user')?.id ?? null,
+    action: 'PROMO_CREATED',
+    targetType: 'promo_code',
+    targetId: inserted[0].id,
+    metadata: {
+      code: inserted[0].code,
+      discountType: inserted[0].discountType,
+      discountValue: inserted[0].discountValue
+    },
+    ipAddress: extractClientIp(c.req.raw.headers)
+  });
+
   return c.json({ promo: inserted[0] }, 201);
 });
 
@@ -436,5 +491,114 @@ adminRoutes.patch('/promos/:promoId', async (c) => {
     throw new AppError('NOT_FOUND', 404, 'Promo code not found');
   }
 
+  await recordAuditLog({
+    actorId: c.get('user')?.id ?? null,
+    action: 'PROMO_TOGGLED',
+    targetType: 'promo_code',
+    targetId: promoId,
+    metadata: { code: updated[0].code, isActive: body.isActive },
+    ipAddress: extractClientIp(c.req.raw.headers)
+  });
+
   return c.json({ promo: updated[0] });
+});
+
+adminRoutes.get('/audit-logs', async (c) => {
+  const query = parseQueryParams(c, auditLogQuerySchema);
+  const whereClause = query.action ? eq(auditLogs.action, query.action) : undefined;
+
+  const rows = await db
+    .select({
+      id: auditLogs.id,
+      action: auditLogs.action,
+      targetType: auditLogs.targetType,
+      targetId: auditLogs.targetId,
+      metadataJson: auditLogs.metadataJson,
+      ipAddress: auditLogs.ipAddress,
+      createdAt: auditLogs.createdAt,
+      actorName: users.name,
+      actorEmail: users.email
+    })
+    .from(auditLogs)
+    .leftJoin(users, eq(auditLogs.actorId, users.id))
+    .where(whereClause)
+    .orderBy(desc(auditLogs.createdAt))
+    .limit(query.limit)
+    .offset(query.offset);
+
+  return c.json({ items: rows });
+});
+
+adminRoutes.get('/payout-requests', async (c) => {
+  const rows = await db
+    .select({
+      id: creatorPayoutRequests.id,
+      creatorId: creatorPayoutRequests.creatorId,
+      creatorName: users.name,
+      creatorEmail: users.email,
+      amountIdr: creatorPayoutRequests.amountIdr,
+      bankName: creatorPayoutRequests.bankName,
+      accountNumber: creatorPayoutRequests.accountNumber,
+      accountHolder: creatorPayoutRequests.accountHolder,
+      status: creatorPayoutRequests.status,
+      adminNote: creatorPayoutRequests.adminNote,
+      createdAt: creatorPayoutRequests.createdAt,
+      processedAt: creatorPayoutRequests.processedAt
+    })
+    .from(creatorPayoutRequests)
+    .innerJoin(users, eq(creatorPayoutRequests.creatorId, users.id))
+    .orderBy(desc(creatorPayoutRequests.createdAt))
+    .limit(100);
+
+  return c.json({ items: rows });
+});
+
+adminRoutes.patch('/payout-requests/:requestId', async (c) => {
+  const actor = getAuthenticatedUser(c);
+  const requestId = parseUuidParam(c.req.param('requestId'), 'requestId');
+  const body = await parseJsonBody(c, processPayoutRequestSchema);
+
+  const now = new Date();
+  const updated = await db
+    .update(creatorPayoutRequests)
+    .set({
+      status: body.status,
+      adminNote: body.adminNote?.trim() || null,
+      processedBy: actor.id,
+      processedAt: now
+    })
+    .where(eq(creatorPayoutRequests.id, requestId))
+    .returning();
+
+  const record = updated[0];
+  if (!record) {
+    throw new AppError('NOT_FOUND', 404, 'Payout request not found');
+  }
+
+  await recordAuditLog({
+    actorId: actor.id,
+    action: 'PAYOUT_REQUEST_PROCESSED',
+    targetType: 'creator_payout_request',
+    targetId: record.id,
+    metadata: {
+      status: record.status,
+      amountIdr: record.amountIdr,
+      creatorId: record.creatorId
+    },
+    ipAddress: extractClientIp(c.req.raw.headers)
+  });
+
+  const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
+  await enqueueLifecycleNotification({
+    userId: record.creatorId,
+    eventType: 'PROGRESS_NUDGE',
+    idempotencyKey: `PAYOUT_${record.status}:${record.id}:${now.getTime()}`,
+    subject: `Creator Payout ${record.status}: Rp ${record.amountIdr.toLocaleString('id-ID')}`,
+    textBody: `Your creator payout request for Rp ${record.amountIdr.toLocaleString('id-ID')} (${record.bankName}) has been marked as ${record.status}.${record.adminNote ? `\n\nNote: ${record.adminNote}` : ''}`,
+    actionUrl: `${appUrl}/studio`,
+    actionLabel: 'Open Creator Studio',
+    templateParams: [record.accountHolder, record.status, `${appUrl}/studio`]
+  });
+
+  return c.json({ payoutRequest: record });
 });

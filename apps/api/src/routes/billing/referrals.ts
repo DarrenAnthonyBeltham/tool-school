@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { users } from '@tool-school/db';
+import { promoCodes, referralRewards, users } from '@tool-school/db';
 import { claimReferralSchema } from '@tool-school/shared';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../../env';
 import { db } from '../../lib/db';
@@ -29,16 +29,41 @@ billingReferralRoutes.get('/referral', requireAuth, async (c) => {
       .where(eq(users.id, user.id));
   }
 
-  const referredRows = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(users)
-    .where(eq(users.referredByUserId, user.id));
+  const [referredRows, rewardRows] = await Promise.all([
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(users)
+      .where(eq(users.referredByUserId, user.id)),
+    db
+      .select({
+        id: referralRewards.id,
+        promoCode: referralRewards.promoCode,
+        discountPercent: referralRewards.discountPercent,
+        createdAt: referralRewards.createdAt,
+        usedCount: promoCodes.usedCount,
+        maxUses: promoCodes.maxUses,
+        expiresAt: promoCodes.expiresAt
+      })
+      .from(referralRewards)
+      .leftJoin(promoCodes, eq(referralRewards.promoCode, promoCodes.code))
+      .where(eq(referralRewards.referrerUserId, user.id))
+      .orderBy(desc(referralRewards.createdAt))
+      .limit(20)
+  ]);
 
   const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
   return c.json({
     referralCode: code,
     referredCount: referredRows[0]?.count ?? 0,
-    shareUrl: `${appUrl}/courses/production-api-starter-kit-free-bootcamp?ref=${code}`
+    shareUrl: `${appUrl}/courses/production-api-starter-kit-free-bootcamp?ref=${code}`,
+    rewards: rewardRows.map((row) => ({
+      id: row.id,
+      promoCode: row.promoCode,
+      discountPercent: row.discountPercent,
+      createdAt: row.createdAt,
+      expiresAt: row.expiresAt,
+      isRedeemed: row.maxUses !== null && (row.usedCount ?? 0) >= row.maxUses
+    }))
   });
 });
 

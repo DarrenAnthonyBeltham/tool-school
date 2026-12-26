@@ -1,9 +1,11 @@
+import { randomBytes } from 'node:crypto';
 import {
   courses,
   creatorPayoutLedger,
   enrollments,
   orders,
   promoCodes,
+  referralRewards,
   users,
   type Database
 } from '@tool-school/db';
@@ -32,11 +34,18 @@ export interface SettledCourseInfo {
   recipientName: string;
 }
 
+export interface ReferralRewardIssuedInfo {
+  referrerUserId: string;
+  promoCode: string;
+  discountPercent: number;
+}
+
 export interface SettleOrderResult {
   transitioned: boolean;
   userId: string;
   courseId: string | null;
   settledCourse: SettledCourseInfo | null;
+  referralRewardIssued: ReferralRewardIssuedInfo | null;
 }
 
 export async function settlePendingOrderInTx(
@@ -78,11 +87,13 @@ export async function settlePendingOrderInTx(
       transitioned: false,
       userId: order.userId,
       courseId: order.courseId,
-      settledCourse: null
+      settledCourse: null,
+      referralRewardIssued: null
     };
   }
 
   let settledCourse: SettledCourseInfo | null = null;
+  let referralRewardIssued: ReferralRewardIssuedInfo | null = null;
 
   if (order.orderType === 'COURSE_PURCHASE' && order.courseId) {
     await tx
@@ -165,11 +176,73 @@ export async function settlePendingOrderInTx(
       .where(eq(users.id, order.userId));
   }
 
+  if (order.amountIdr > 0) {
+    const buyerRows = await tx
+      .select({ referredByUserId: users.referredByUserId })
+      .from(users)
+      .where(eq(users.id, order.userId))
+      .limit(1);
+
+    const referrerUserId = buyerRows[0]?.referredByUserId;
+    if (referrerUserId && referrerUserId !== order.userId) {
+      const existingReward = await tx
+        .select({ id: referralRewards.id })
+        .from(referralRewards)
+        .where(
+          and(
+            eq(referralRewards.referrerUserId, referrerUserId),
+            eq(referralRewards.referredUserId, order.userId)
+          )
+        )
+        .limit(1);
+
+      if (!existingReward[0]) {
+        const rewardCode = `REF-${randomBytes(4).toString('hex').toUpperCase()}`;
+        const discountPercent = 15;
+        const expiresAt = new Date(paidAt.getTime() + 60 * 24 * 60 * 60 * 1000);
+
+        await tx
+          .insert(promoCodes)
+          .values({
+            code: rewardCode,
+            discountType: 'PERCENT',
+            discountValue: discountPercent,
+            maxUses: 1,
+            minAmountIdr: 0,
+            expiresAt,
+            isActive: true
+          })
+          .onConflictDoNothing({ target: promoCodes.code });
+
+        const insertedReward = await tx
+          .insert(referralRewards)
+          .values({
+            referrerUserId,
+            referredUserId: order.userId,
+            triggerOrderId: order.id,
+            promoCode: rewardCode,
+            discountPercent
+          })
+          .onConflictDoNothing({ target: referralRewards.triggerOrderId })
+          .returning({ id: referralRewards.id });
+
+        if (insertedReward[0]) {
+          referralRewardIssued = {
+            referrerUserId,
+            promoCode: rewardCode,
+            discountPercent
+          };
+        }
+      }
+    }
+  }
+
   return {
     transitioned: true,
     userId: order.userId,
     courseId: order.courseId,
-    settledCourse
+    settledCourse,
+    referralRewardIssued
   };
 }
 
@@ -286,6 +359,21 @@ export async function refundOrderInTx(
 
 export async function runPostSettlementSideEffects(result: SettleOrderResult): Promise<void> {
   await invalidateUserBillingCaches(result.userId, result.courseId);
+
+  if (result.transitioned && result.referralRewardIssued) {
+    const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
+    const reward = result.referralRewardIssued;
+    await enqueueLifecycleNotification({
+      userId: reward.referrerUserId,
+      eventType: 'PROGRESS_NUDGE',
+      idempotencyKey: `REFERRAL_REWARD:${reward.promoCode}`,
+      subject: `You earned a ${reward.discountPercent}% Referral Reward (${reward.promoCode})`,
+      textBody: `A teammate you referred just unlocked a Tool School playbook! Use single-use promo code ${reward.promoCode} at checkout for ${reward.discountPercent}% off your next course or AI plan (valid 60 days).`,
+      actionUrl: `${appUrl}/courses`,
+      actionLabel: 'Browse Playbooks',
+      templateParams: ['Referrer', reward.promoCode, `${appUrl}/courses`]
+    });
+  }
 
   if (!result.transitioned || !result.settledCourse) {
     return;

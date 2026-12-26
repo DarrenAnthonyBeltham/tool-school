@@ -33,6 +33,7 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiClientFetch, ClientApiError } from '@/lib/api-client';
 import { formatDate, formatIdr } from '@/lib/format';
+import { AdminOpsExtraPanels } from './admin-ops-extra-panels';
 
 interface ModerationLabItem {
   id: string;
@@ -716,6 +717,8 @@ export function AdminModerationClient() {
           </Card>
         </div>
       )}
+
+      <AdminOpsExtraPanels />
     </div>
   );
 }

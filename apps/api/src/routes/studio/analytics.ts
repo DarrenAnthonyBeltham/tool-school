@@ -4,14 +4,17 @@ import {
   courseLabs,
   courses,
   creatorPayoutLedger,
+  creatorPayoutRequests,
   enrollments,
   labSubmissions,
   orders,
   users
 } from '@tool-school/db';
+import { AppError, createPayoutRequestSchema } from '@tool-school/shared';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../../lib/db';
+import { parseJsonBody } from '../../lib/validation';
 import { getAuthenticatedUser } from '../../middleware/auth';
 import type { AppBindings } from '../../types';
 
@@ -222,4 +225,100 @@ studioAnalyticsRoutes.get('/payouts', async (c) => {
     .limit(100);
 
   return c.json({ items: rows });
+});
+
+studioAnalyticsRoutes.get('/payout-requests', async (c) => {
+  const user = getAuthenticatedUser(c);
+
+  const [ledgerRows, requestRows] = await Promise.all([
+    db
+      .select({
+        totalNetIdr: sql<number>`coalesce(sum(${creatorPayoutLedger.netIdr}), 0)::int`
+      })
+      .from(creatorPayoutLedger)
+      .innerJoin(orders, eq(creatorPayoutLedger.orderId, orders.id))
+      .where(and(eq(creatorPayoutLedger.creatorId, user.id), eq(orders.status, 'PAID'))),
+    db
+      .select()
+      .from(creatorPayoutRequests)
+      .where(eq(creatorPayoutRequests.creatorId, user.id))
+      .orderBy(desc(creatorPayoutRequests.createdAt))
+      .limit(50)
+  ]);
+
+  const totalEarnedIdr = ledgerRows[0]?.totalNetIdr ?? 0;
+  const reservedOrPaidIdr = requestRows
+    .filter((req) => req.status !== 'REJECTED')
+    .reduce((sum, req) => sum + req.amountIdr, 0);
+  const availableBalanceIdr = Math.max(0, totalEarnedIdr - reservedOrPaidIdr);
+
+  return c.json({
+    summary: {
+      totalEarnedIdr,
+      reservedOrPaidIdr,
+      availableBalanceIdr
+    },
+    items: requestRows
+  });
+});
+
+studioAnalyticsRoutes.post('/payout-requests', async (c) => {
+  const user = getAuthenticatedUser(c);
+  const body = await parseJsonBody(c, createPayoutRequestSchema);
+
+  const created = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT id FROM users WHERE id = ${user.id}::uuid FOR UPDATE`);
+
+    const [ledgerRows, committedRows] = await Promise.all([
+      tx
+        .select({
+          totalNetIdr: sql<number>`coalesce(sum(${creatorPayoutLedger.netIdr}), 0)::int`
+        })
+        .from(creatorPayoutLedger)
+        .innerJoin(orders, eq(creatorPayoutLedger.orderId, orders.id))
+        .where(and(eq(creatorPayoutLedger.creatorId, user.id), eq(orders.status, 'PAID'))),
+      tx
+        .select({
+          totalCommittedIdr: sql<number>`coalesce(sum(${creatorPayoutRequests.amountIdr}), 0)::int`
+        })
+        .from(creatorPayoutRequests)
+        .where(
+          and(
+            eq(creatorPayoutRequests.creatorId, user.id),
+            inArray(creatorPayoutRequests.status, ['PENDING', 'APPROVED', 'PAID'])
+          )
+        )
+    ]);
+
+    const availableBalanceIdr =
+      (ledgerRows[0]?.totalNetIdr ?? 0) - (committedRows[0]?.totalCommittedIdr ?? 0);
+
+    if (body.amountIdr > availableBalanceIdr) {
+      throw new AppError(
+        'CONFLICT',
+        409,
+        `Requested amount exceeds available balance (Rp ${Math.max(0, availableBalanceIdr).toLocaleString('id-ID')})`
+      );
+    }
+
+    const inserted = await tx
+      .insert(creatorPayoutRequests)
+      .values({
+        creatorId: user.id,
+        amountIdr: body.amountIdr,
+        bankName: body.bankName,
+        accountNumber: body.accountNumber,
+        accountHolder: body.accountHolder,
+        status: 'PENDING'
+      })
+      .returning();
+
+    return inserted[0];
+  });
+
+  if (!created) {
+    throw new AppError('INTERNAL_ERROR', 500, 'Failed to submit payout request');
+  }
+
+  return c.json({ payoutRequest: created }, 201);
 });

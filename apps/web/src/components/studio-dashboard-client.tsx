@@ -35,6 +35,7 @@ import { useState, type FormEvent } from 'react';
 import { apiClientFetch, ClientApiError } from '@/lib/api-client';
 import type { StudioAnalyticsResponse, StudioCourseRecord } from '@/lib/api-types';
 import { formatCourseLevel, formatDate, formatIdr } from '@/lib/format';
+import { CreatorPayoutRequestCard } from './creator-payout-request-card';
 
 interface PendingLabRow {
   id: string;
@@ -515,6 +516,10 @@ export function StudioDashboardClient({
             </div>
           )}
         </Card>
+      </section>
+
+      <section className="space-y-3">
+        <CreatorPayoutRequestCard />
       </section>
 
       <section className="space-y-3">
