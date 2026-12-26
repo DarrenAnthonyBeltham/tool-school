@@ -1,6 +1,9 @@
 import type { RetrievedChunkCitation } from '@tool-school/shared';
 import { describe, expect, it } from 'vitest';
-import { buildCourseTutorSystemPrompt } from './prompts';
+import {
+  buildCourseTutorSystemPrompt,
+  verifyResponseCitations
+} from './prompts';
 
 describe('buildCourseTutorSystemPrompt', () => {
   it('wraps context, snippet, and summary in XML delimiters with injection defense', () => {
@@ -72,5 +75,22 @@ describe('buildCourseTutorSystemPrompt', () => {
 
     expect(submittedPrompt).not.toContain('ACTIVE QUIZ ANTI-CHEAT DIRECTIVE');
     expect(submittedPrompt).not.toContain('</active_quiz_topic>');
+  });
+
+  it('verifies grounded vs hallucinated chapter citations', () => {
+    const valid = verifyResponseCitations(
+      'See [Chapter 1: Setup] and [Chapter 3: Indexing].',
+      [{ chapterPosition: 1 }, { chapterPosition: 3 }]
+    );
+    expect(valid.allGrounded).toBe(true);
+    expect(valid.citedChapterPositions).toEqual([1, 3]);
+    expect(valid.ungroundedChapterPositions).toEqual([]);
+
+    const hallucinated = verifyResponseCitations(
+      'Check [Chapter 2: Auth] and [Chapter 9: Quantum].',
+      [{ chapterPosition: 2 }]
+    );
+    expect(hallucinated.allGrounded).toBe(false);
+    expect(hallucinated.ungroundedChapterPositions).toEqual([9]);
   });
 });

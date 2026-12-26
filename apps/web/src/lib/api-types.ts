@@ -3,6 +3,7 @@ import type {
   ChapterIndexStatus,
   CourseLevel,
   CourseStatus,
+  LabPrecheckReport,
   LabSubmissionStatus,
   NotificationChannel,
   NotificationEventType,
@@ -201,6 +202,7 @@ export interface LabSubmissionRecord {
   isShowcased?: boolean;
   appealReason?: string | null;
   appealedAt?: string | null;
+  precheckJson?: LabPrecheckReport | null;
   submittedAt: string;
   reviewedAt: string | null;
 }
@@ -326,6 +328,7 @@ export interface StudioLabSubmissionRecord {
   isShowcased?: boolean;
   appealReason?: string | null;
   appealedAt?: string | null;
+  precheckJson?: LabPrecheckReport | null;
   submittedAt: string;
   reviewedAt: string | null;
 }

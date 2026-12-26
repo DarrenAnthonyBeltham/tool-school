@@ -10,6 +10,7 @@ import { Hono } from 'hono';
 import { env } from '../env';
 import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
+import { runGithubLabPrecheck } from '../lib/lab-precheck';
 import { enqueueLifecycleNotification } from '../lib/notifications';
 import { enforceFixedWindowRateLimit } from '../lib/rate-limit';
 import { parseJsonBody, parseQueryParams, parseUuidParam } from '../lib/validation';
@@ -241,6 +242,17 @@ labRoutes.put('/:labId/submit', requireAuth, async (c) => {
     .returning();
 
   const savedSubmission = upserted[0];
+  if (savedSubmission && env.NODE_ENV !== 'test') {
+    void runGithubLabPrecheck(body.repoUrl, sanitizedChecked.length)
+      .then((report) =>
+        db
+          .update(labSubmissions)
+          .set({ precheckJson: report })
+          .where(eq(labSubmissions.id, savedSubmission.id))
+      )
+      .catch(() => undefined);
+  }
+
   if (savedSubmission && record.courseCreatorId !== user.id) {
     const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
     const studioUrl = `${appUrl}/studio/courses/${record.lab.courseId}`;

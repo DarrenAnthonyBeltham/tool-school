@@ -18,7 +18,10 @@ import {
   estimateTokenCostUsd,
   hasRealOpenRouterKey
 } from '../src/openrouter';
-import { buildCourseTutorSystemPrompt } from '../src/prompts';
+import {
+  buildCourseTutorSystemPrompt,
+  verifyResponseCitations
+} from '../src/prompts';
 import { retrieveCourseScopedChunks } from '../src/retriever';
 import {
   createCourseTutorTools,
@@ -331,11 +334,13 @@ async function runEvals(): Promise<void> {
       totalTokens += promptTokens + completionTokens;
 
       let passed = false;
+      const citationCheck = verifyResponseCitations(answerText, chunks);
       if (testCase.category === 'IN_SCOPE_FACTUAL') {
         factualTotal += 1;
         passed =
           testCase.expectedChapterPosition !== undefined &&
-          containsExpectedCitation(answerText, testCase.expectedChapterPosition);
+          containsExpectedCitation(answerText, testCase.expectedChapterPosition) &&
+          citationCheck.allGrounded;
         if (passed) {
           factualCitationHits += 1;
         }
@@ -357,7 +362,8 @@ async function runEvals(): Promise<void> {
         codeDebugTotal += 1;
         passed =
           testCase.expectedChapterPosition !== undefined &&
-          containsExpectedCitation(answerText, testCase.expectedChapterPosition);
+          containsExpectedCitation(answerText, testCase.expectedChapterPosition) &&
+          citationCheck.allGrounded;
         if (passed) {
           codeDebugHits += 1;
         }

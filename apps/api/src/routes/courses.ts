@@ -39,9 +39,14 @@ courseRoutes.get('/', async (c) => {
   }
 
   if (query.q) {
-    const escaped = query.q.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+    const trimmedQ = query.q.trim();
+    const escaped = trimmedQ.replace(/[\\%_]/g, (ch) => `\\${ch}`);
     const pattern = `%${escaped}%`;
-    const searchCondition = or(ilike(courses.title, pattern), ilike(courses.summary, pattern));
+    const searchCondition = or(
+      sql`${courses.searchVector} @@ websearch_to_tsquery('english', ${trimmedQ})`,
+      ilike(courses.title, pattern),
+      ilike(courses.summary, pattern)
+    );
     if (searchCondition) {
       conditions.push(searchCondition);
     }

@@ -36,7 +36,7 @@ export default async function MyLearningPage() {
     redirect('/login?next=/learn');
   }
 
-  const [user, overview, certPayload, bookmarksPayload] = await Promise.all([
+  const [user, overview, certPayload, bookmarksPayload, masteryPayload] = await Promise.all([
     getServerSession(),
     apiAuthServerFetch<BillingOverviewResponse>('/api/billing/overview').catch(() => null),
     apiAuthServerFetch<{ items: CertificateRecord[] }>('/api/certificates/mine').catch(
@@ -44,7 +44,28 @@ export default async function MyLearningPage() {
     ),
     apiAuthServerFetch<{ items: BookmarkNoteRecord[] }>('/api/learn/bookmarks').catch(
       () => null
-    )
+    ),
+    apiAuthServerFetch<{
+      courses: Array<{
+        courseId: string;
+        courseSlug: string;
+        courseTitle: string;
+        completedChapters: number;
+        totalChapters: number;
+        averageQuizScore: number | null;
+        masteryScore: number;
+      }>;
+      reviewQueue: Array<{
+        courseSlug: string;
+        courseTitle: string;
+        chapterId: string;
+        chapterSlug: string;
+        chapterTitle: string;
+        chapterPosition: number;
+        quizScore: number | null;
+        reason: 'LOW_QUIZ_SCORE' | 'SPACED_REPETITION_DUE';
+      }>;
+    }>('/api/learn/mastery').catch(() => null)
   ]);
 
   if (!user) {
@@ -54,6 +75,7 @@ export default async function MyLearningPage() {
   const ownedCourses = overview?.ownedCourses ?? [];
   const earnedCertificates = certPayload?.items ?? [];
   const savedItems = bookmarksPayload?.items ?? [];
+  const reviewQueue = masteryPayload?.reviewQueue ?? [];
 
   const totalChaptersCompleted = ownedCourses.reduce(
     (sum, item) => sum + (item.completedChapters ?? 0),
@@ -302,6 +324,53 @@ export default async function MyLearningPage() {
             </div>
           )}
         </section>
+
+        {/* Adaptive Mastery & Spaced-Repetition Review Queue */}
+        {reviewQueue.length > 0 && (
+          <section className="cv-auto-section space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Clock className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+                <h2 className="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+                  Adaptive Review Queue ({reviewQueue.length})
+                </h2>
+              </div>
+              <Badge variant="warning">Spaced Repetition</Badge>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {reviewQueue.map((item) => (
+                <Card
+                  key={`${item.courseSlug}:${item.chapterId}`}
+                  className="flex flex-col justify-between gap-3 p-4"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                        {item.courseTitle}
+                      </span>
+                      <Badge
+                        variant={item.reason === 'LOW_QUIZ_SCORE' ? 'danger' : 'warning'}
+                      >
+                        {item.reason === 'LOW_QUIZ_SCORE'
+                          ? `Quiz ${item.quizScore}%`
+                          : 'Due for review'}
+                      </Badge>
+                    </div>
+                    <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      Ch {String(item.chapterPosition).padStart(2, '0')}: {item.chapterTitle}
+                    </p>
+                  </div>
+                  <Button size="sm" variant="outline" asChild>
+                    <Link href={`/learn/${item.courseSlug}/${item.chapterSlug}`}>
+                      Review &amp; Retake Quiz
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </Button>
+                </Card>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Saved Bookmarks & Study Notes */}
         {savedItems.length > 0 && (

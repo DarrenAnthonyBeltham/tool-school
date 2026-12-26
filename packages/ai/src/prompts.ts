@@ -101,3 +101,38 @@ export function buildCourseTutorSystemPrompt(params: {
 
   return sections.join('\n');
 }
+
+export interface CitationVerificationResult {
+  citedChapterPositions: number[];
+  ungroundedChapterPositions: number[];
+  allGrounded: boolean;
+}
+
+export function verifyResponseCitations(
+  text: string,
+  retrievedChunks: ReadonlyArray<{ chapterPosition: number }>
+): CitationVerificationResult {
+  const allowedPositions = new Set(
+    retrievedChunks.map((chunk) => chunk.chapterPosition)
+  );
+  const citedSet = new Set<number>();
+  const regex = /\[Chapter\s+(\d+)(?::[^\]]*)?\]/gi;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    const pos = Number.parseInt(match[1] ?? '', 10);
+    if (Number.isInteger(pos) && pos > 0) {
+      citedSet.add(pos);
+    }
+  }
+
+  const citedChapterPositions = Array.from(citedSet).sort((a, b) => a - b);
+  const ungroundedChapterPositions = citedChapterPositions.filter(
+    (pos) => !allowedPositions.has(pos)
+  );
+
+  return {
+    citedChapterPositions,
+    ungroundedChapterPositions,
+    allGrounded: ungroundedChapterPositions.length === 0
+  };
+}

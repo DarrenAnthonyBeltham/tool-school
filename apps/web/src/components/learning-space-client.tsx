@@ -17,7 +17,9 @@ import {
   CheckCircle2,
   Circle,
   Clock,
+  Code2,
   FileDown,
+  Layers,
   Loader2,
   Lock,
   PanelLeft,
@@ -38,7 +40,27 @@ import type {
   LearnWorkspaceResponse
 } from '@/lib/api-types';
 import { formatIdr } from '@/lib/format';
+import {
+  ARCHITECTURE_VISIBLE_NODE_IDS,
+  SYSTEM_ARCHITECTURE_MODULE_ID
+} from './interactive-architecture-panel';
 import { MarkdownRenderer } from './markdown-renderer';
+
+const InteractiveArchitecturePanel = dynamic(
+  () =>
+    import('./interactive-architecture-panel').then((mod) => ({
+      default: mod.InteractiveArchitecturePanel
+    })),
+  { ssr: false }
+);
+
+const InteractiveCodeSandbox = dynamic(
+  () =>
+    import('./interactive-code-sandbox').then((mod) => ({
+      default: mod.InteractiveCodeSandbox
+    })),
+  { ssr: false }
+);
 
 const AiTutorDrawer = dynamic(
   () => import('./ai-tutor-drawer').then((mod) => ({ default: mod.AiTutorDrawer })),
@@ -134,6 +156,9 @@ export function LearningSpaceClient({
   const [selectedSnippet, setSelectedSnippet] = useState<string | null>(null);
   const [pendingTutorPrompt, setPendingTutorPrompt] = useState<string | null>(null);
   const [activeLabId, setActiveLabId] = useState<string | null>(workspace.labs?.[0]?.id ?? null);
+  const [showArchMap, setShowArchMap] = useState(false);
+  const [showSandbox, setShowSandbox] = useState(false);
+  const [activeArchNodeId, setActiveArchNodeId] = useState<string | null>(null);
   const [quizContext, setQuizContext] = useState<{
     open: boolean;
     status: ChatQuizStatus | null;
@@ -158,10 +183,23 @@ export function LearningSpaceClient({
 
   const pageContext = useMemo<ChatPageContext>(
     () => ({
-      mode: quizContext.open ? 'quiz' : activeView === 'labs' ? 'lab' : 'chapter',
+      mode: quizContext.open
+        ? 'quiz'
+        : showArchMap
+          ? 'architecture_3d'
+          : activeView === 'labs'
+            ? 'lab'
+            : 'chapter',
       courseId: workspace.course.id,
       chapterId: activeChapter?.id ?? null,
       chapterSlug: activeChapter?.slug,
+      ...(showArchMap
+        ? {
+            moduleId: SYSTEM_ARCHITECTURE_MODULE_ID,
+            visibleNodeIds: ARCHITECTURE_VISIBLE_NODE_IDS,
+            ...(activeArchNodeId ? { activeNodeId: activeArchNodeId } : {})
+          }
+        : {}),
       ...(activeView === 'labs' && activeLabId ? { labId: activeLabId } : {}),
       ...(quizContext.open && quizContext.status
         ? {
@@ -175,12 +213,14 @@ export function LearningSpaceClient({
       ...(selectedSnippet ? { selectedSnippet } : {})
     }),
     [
+      activeArchNodeId,
       activeChapter?.id,
       activeChapter?.slug,
       activeLabId,
       activeView,
       quizContext,
       selectedSnippet,
+      showArchMap,
       workspace.course.id
     ]
   );
@@ -769,6 +809,24 @@ export function LearningSpaceClient({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant={showArchMap ? 'secondary' : 'outline'}
+                    size="sm"
+                    onClick={() => setShowArchMap((prev) => !prev)}
+                  >
+                    <Layers className="h-3.5 w-3.5" />
+                    Arch Map
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={showSandbox ? 'secondary' : 'outline'}
+                    size="sm"
+                    onClick={() => setShowSandbox((prev) => !prev)}
+                  >
+                    <Code2 className="h-3.5 w-3.5" />
+                    JS Sandbox
+                  </Button>
                   {isAuthenticated && (
                     <Button
                       type="button"
@@ -837,6 +895,21 @@ export function LearningSpaceClient({
                   )}
                 </div>
               </div>
+
+              {showArchMap && (
+                <InteractiveArchitecturePanel
+                  onAskAboutNode={(nodeId, prompt) => {
+                    setActiveArchNodeId(nodeId);
+                    setIsTutorOpen(true);
+                    setPendingTutorPrompt(prompt);
+                  }}
+                  onClose={() => setShowArchMap(false)}
+                />
+              )}
+
+              {showSandbox && (
+                <InteractiveCodeSandbox onClose={() => setShowSandbox(false)} />
+              )}
 
               <MarkdownRenderer
                 content={activeChapter.contentMd ?? ''}

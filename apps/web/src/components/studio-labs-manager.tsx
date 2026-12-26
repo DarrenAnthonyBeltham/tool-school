@@ -69,6 +69,7 @@ export function StudioLabsManager({
   const queuePageSize = 15;
   const [selectedLabId, setSelectedLabId] = useState<string | 'NEW'>('NEW');
   const [isLoading, setIsLoading] = useState(true);
+  const [precheckingId, setPrecheckingId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, string>>({});
@@ -669,6 +670,39 @@ export function StudioLabsManager({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={precheckingId === item.id}
+                        onClick={async () => {
+                          setPrecheckingId(item.id);
+                          try {
+                            const res = await apiClientFetch<{
+                              precheck: NonNullable<StudioLabSubmissionRecord['precheckJson']>;
+                            }>(
+                              `/api/studio/courses/${courseId}/lab-submissions/${item.id}/precheck`,
+                              { method: 'POST' }
+                            );
+                            setSubmissions((prev) =>
+                              prev.map((sub) =>
+                                sub.id === item.id
+                                  ? { ...sub, precheckJson: res.precheck }
+                                  : sub
+                              )
+                            );
+                          } catch {
+                            void 0;
+                          } finally {
+                            setPrecheckingId(null);
+                          }
+                        }}
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${precheckingId === item.id ? 'animate-spin' : ''}`}
+                        />
+                        {item.precheckJson ? 'Re-check Repo' : 'Run Pre-check'}
+                      </Button>
                       <Button variant="outline" size="sm" asChild>
                         <a href={item.repoUrl} target="_blank" rel="noreferrer">
                           <ExternalLink className="h-3.5 w-3.5" />
@@ -685,6 +719,32 @@ export function StudioLabsManager({
                       )}
                     </div>
                   </div>
+
+                  {item.precheckJson && (
+                    <div className="rounded-lg border border-indigo-200/70 bg-indigo-50/40 p-3 text-xs dark:border-indigo-500/20 dark:bg-indigo-500/5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-indigo-800 dark:text-indigo-300">
+                          Automated Repo Pre-check
+                        </span>
+                        <Badge
+                          variant={
+                            item.precheckJson.recommendedVerdict === 'LOOKS_GOOD'
+                              ? 'success'
+                              : item.precheckJson.recommendedVerdict === 'UNREACHABLE'
+                                ? 'danger'
+                                : 'warning'
+                          }
+                        >
+                          {item.precheckJson.recommendedVerdict.replace('_', ' ')}
+                        </Badge>
+                      </div>
+                      <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[11px] text-zinc-700 dark:text-zinc-300">
+                        {item.precheckJson.signals.map((sig, idx) => (
+                          <li key={idx}>{sig}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
                   <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-950">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">

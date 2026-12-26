@@ -11,6 +11,7 @@ import { and, asc, desc, eq, inArray, max, ne, sql, type SQL } from 'drizzle-orm
 import { Hono } from 'hono';
 import { env } from '../../env';
 import { db } from '../../lib/db';
+import { runGithubLabPrecheck } from '../../lib/lab-precheck';
 import { enqueueLifecycleNotification } from '../../lib/notifications';
 import { enqueueChapterIndexJob } from '../../lib/queue';
 import { triggerWebRevalidation } from '../../lib/revalidate';
@@ -343,6 +344,7 @@ studioLabRoutes.get('/courses/:courseRef/lab-submissions', async (c) => {
         reviewerFeedback: labSubmissions.reviewerFeedback,
         appealReason: labSubmissions.appealReason,
         appealedAt: labSubmissions.appealedAt,
+        precheckJson: labSubmissions.precheckJson,
         submittedAt: labSubmissions.submittedAt,
         reviewedAt: labSubmissions.reviewedAt
       })
@@ -443,4 +445,38 @@ studioLabRoutes.patch('/courses/:courseRef/lab-submissions/:submissionId', async
   }
 
   return c.json({ submission: updated[0] });
+});
+
+studioLabRoutes.post('/courses/:courseRef/lab-submissions/:submissionId/precheck', async (c) => {
+  const user = getAuthenticatedUser(c);
+  const course = await loadOwnedCourse(c.req.param('courseRef'), user);
+  const submissionId = parseUuidParam(c.req.param('submissionId'), 'submissionId');
+
+  const existingRows = await db
+    .select({
+      id: labSubmissions.id,
+      repoUrl: labSubmissions.repoUrl,
+      checkedItems: labSubmissions.checkedItems
+    })
+    .from(labSubmissions)
+    .innerJoin(courseLabs, eq(labSubmissions.labId, courseLabs.id))
+    .where(and(eq(labSubmissions.id, submissionId), eq(courseLabs.courseId, course.id)))
+    .limit(1);
+
+  const submission = existingRows[0];
+  if (!submission) {
+    throw new AppError('NOT_FOUND', 404, 'Lab submission not found for this course');
+  }
+
+  const precheck = await runGithubLabPrecheck(
+    submission.repoUrl,
+    submission.checkedItems.length
+  );
+
+  await db
+    .update(labSubmissions)
+    .set({ precheckJson: precheck })
+    .where(eq(labSubmissions.id, submission.id));
+
+  return c.json({ precheck });
 });

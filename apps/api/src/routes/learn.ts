@@ -6,6 +6,7 @@ import {
   chapters,
   courseLabs,
   courses,
+  enrollments,
   labSubmissions,
   users
 } from '@tool-school/db';
@@ -19,7 +20,7 @@ import {
   upsertChapterNoteSchema,
   type SessionUser
 } from '@tool-school/shared';
-import { and, asc, desc, eq, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
@@ -109,6 +110,158 @@ async function resolveCourseAndChapterAccess(params: {
     canRead
   };
 }
+
+learnRoutes.get('/mastery', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+
+  const activeEnrollments = await db
+    .select({
+      courseId: courses.id,
+      courseSlug: courses.slug,
+      courseTitle: courses.title
+    })
+    .from(enrollments)
+    .innerJoin(courses, eq(enrollments.courseId, courses.id))
+    .where(and(eq(enrollments.userId, user.id), eq(enrollments.status, 'ACTIVE')));
+
+  if (activeEnrollments.length === 0) {
+    return c.json({ courses: [], reviewQueue: [] });
+  }
+
+  const courseIds = activeEnrollments.map((e) => e.courseId);
+  const [allChapters, progressRows] = await Promise.all([
+    db
+      .select({
+        id: chapters.id,
+        courseId: chapters.courseId,
+        position: chapters.position,
+        slug: chapters.slug,
+        title: chapters.title
+      })
+      .from(chapters)
+      .where(inArray(chapters.courseId, courseIds))
+      .orderBy(asc(chapters.position)),
+    db
+      .select({
+        chapterId: chapterProgress.chapterId,
+        isCompleted: chapterProgress.isCompleted,
+        quizScore: chapterProgress.quizScore,
+        updatedAt: chapterProgress.updatedAt
+      })
+      .from(chapterProgress)
+      .innerJoin(chapters, eq(chapterProgress.chapterId, chapters.id))
+      .where(
+        and(eq(chapterProgress.userId, user.id), inArray(chapters.courseId, courseIds))
+      )
+  ]);
+
+  const progressByChapter = new Map(progressRows.map((row) => [row.chapterId, row]));
+  const courseMetaMap = new Map(activeEnrollments.map((e) => [e.courseId, e]));
+  const staleCutoffMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+
+  const reviewQueue: Array<{
+    courseSlug: string;
+    courseTitle: string;
+    chapterId: string;
+    chapterSlug: string;
+    chapterTitle: string;
+    chapterPosition: number;
+    quizScore: number | null;
+    reason: 'LOW_QUIZ_SCORE' | 'SPACED_REPETITION_DUE';
+    priority: number;
+  }> = [];
+
+  const chaptersByCourse = new Map<string, typeof allChapters>();
+  for (const ch of allChapters) {
+    const list = chaptersByCourse.get(ch.courseId) ?? [];
+    list.push(ch);
+    chaptersByCourse.set(ch.courseId, list);
+  }
+
+  const courseSummaries = activeEnrollments.map((enrollment) => {
+    const chList = chaptersByCourse.get(enrollment.courseId) ?? [];
+    let completedCount = 0;
+    const quizScores: number[] = [];
+
+    for (const ch of chList) {
+      const prog = progressByChapter.get(ch.id);
+      if (prog?.isCompleted) {
+        completedCount += 1;
+      }
+      if (typeof prog?.quizScore === 'number') {
+        quizScores.push(prog.quizScore);
+        if (prog.quizScore < 80) {
+          reviewQueue.push({
+            courseSlug: enrollment.courseSlug,
+            courseTitle: enrollment.courseTitle,
+            chapterId: ch.id,
+            chapterSlug: ch.slug,
+            chapterTitle: ch.title,
+            chapterPosition: ch.position,
+            quizScore: prog.quizScore,
+            reason: 'LOW_QUIZ_SCORE',
+            priority: 100 - prog.quizScore
+          });
+        } else if (new Date(prog.updatedAt).getTime() <= staleCutoffMs) {
+          reviewQueue.push({
+            courseSlug: enrollment.courseSlug,
+            courseTitle: enrollment.courseTitle,
+            chapterId: ch.id,
+            chapterSlug: ch.slug,
+            chapterTitle: ch.title,
+            chapterPosition: ch.position,
+            quizScore: prog.quizScore,
+            reason: 'SPACED_REPETITION_DUE',
+            priority: 20
+          });
+        }
+      } else if (prog?.isCompleted && new Date(prog.updatedAt).getTime() <= staleCutoffMs) {
+        const meta = courseMetaMap.get(ch.courseId);
+        if (meta) {
+          reviewQueue.push({
+            courseSlug: meta.courseSlug,
+            courseTitle: meta.courseTitle,
+            chapterId: ch.id,
+            chapterSlug: ch.slug,
+            chapterTitle: ch.title,
+            chapterPosition: ch.position,
+            quizScore: null,
+            reason: 'SPACED_REPETITION_DUE',
+            priority: 15
+          });
+        }
+      }
+    }
+
+    const avgQuizScore =
+      quizScores.length > 0
+        ? Math.round(quizScores.reduce((a, b) => a + b, 0) / quizScores.length)
+        : null;
+    const completionPercent =
+      chList.length > 0 ? Math.round((completedCount / chList.length) * 100) : 0;
+    const masteryScore =
+      avgQuizScore !== null
+        ? Math.round(completionPercent * 0.6 + avgQuizScore * 0.4)
+        : completionPercent;
+
+    return {
+      courseId: enrollment.courseId,
+      courseSlug: enrollment.courseSlug,
+      courseTitle: enrollment.courseTitle,
+      completedChapters: completedCount,
+      totalChapters: chList.length,
+      averageQuizScore: avgQuizScore,
+      masteryScore
+    };
+  });
+
+  reviewQueue.sort((a, b) => b.priority - a.priority);
+
+  return c.json({
+    courses: courseSummaries,
+    reviewQueue: reviewQueue.slice(0, 6)
+  });
+});
 
 learnRoutes.get('/bookmarks', requireAuth, async (c) => {
   const user = getAuthenticatedUser(c);

@@ -48,6 +48,35 @@ const ManagePlanDialog = dynamic(
   { ssr: false }
 );
 
+const NotificationPreferencesCard = dynamic(
+  () =>
+    import('@/components/notification-preferences-card').then((mod) => ({
+      default: mod.NotificationPreferencesCard
+    })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-44 animate-pulse rounded-2xl border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/50" />
+    )
+  }
+);
+
+const PaymentSuccessModal = dynamic(
+  () =>
+    import('@/components/payment-success-modal').then((mod) => ({
+      default: mod.PaymentSuccessModal
+    })),
+  { ssr: false }
+);
+
+const ReferralShareCard = dynamic(
+  () =>
+    import('@/components/referral-share-card').then((mod) => ({
+      default: mod.ReferralShareCard
+    })),
+  { ssr: false }
+);
+
 function getOrderStatusVariant(
   status: OrderStatus
 ): 'success' | 'warning' | 'danger' | 'neutral' {
@@ -213,6 +242,8 @@ export function BillingPortalClient({
 
   return (
     <div className="flex flex-col gap-8">
+      <PaymentSuccessModal onSettled={() => router.refresh()} />
+
       {managePlanOpen && (
         <ManagePlanDialog
           open={managePlanOpen}
@@ -559,6 +590,11 @@ export function BillingPortalClient({
           )}
         </Card>
       </section>
+
+      <div className="cv-auto-section space-y-6">
+        <NotificationPreferencesCard />
+        <ReferralShareCard />
+      </div>
     </div>
   );
 }

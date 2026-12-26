@@ -555,7 +555,10 @@ aiRoutes.post('/tutor', async (c) => {
             planTier === 'MAX'
               ? AI_TUNING.tutorMaxStepsMaxTier
               : AI_TUNING.tutorMaxStepsStandard,
-          abortSignal: c.req.raw.signal,
+          abortSignal: AbortSignal.any([
+            c.req.raw.signal,
+            AbortSignal.timeout(90_000)
+          ]),
           onError: async () => {
             await settleRefundOnce();
           },
