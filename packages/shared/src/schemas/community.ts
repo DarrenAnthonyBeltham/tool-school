@@ -170,17 +170,69 @@ export const claimReferralSchema = z.object({
 
 export type ClaimReferralInput = z.infer<typeof claimReferralSchema>;
 
+export function isSafePublicHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host.endsWith('.localhost') ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      /^\[?(fc|fd|fe80)/i.test(host)
+    ) {
+      return false;
+    }
+    return host.includes('.');
+  } catch {
+    return false;
+  }
+}
+
+export const labPrecheckReportSchema = z.object({
+  checkedAt: z.string(),
+  provider: z.enum(['github', 'external']),
+  repoReachable: z.boolean(),
+  defaultBranch: z.string().nullable(),
+  hasReadme: z.boolean(),
+  pushedAt: z.string().nullable(),
+  stars: z.number().int().min(0).nullable(),
+  ciConclusion: z.string().nullable(),
+  signals: z.array(z.string()),
+  recommendedVerdict: z.enum(['LOOKS_GOOD', 'NEEDS_ATTENTION', 'UNREACHABLE'])
+});
+
+export type LabPrecheckReport = z.infer<typeof labPrecheckReportSchema>;
+
 export const submitLabSchema = z.object({
   repoUrl: z
     .string()
     .trim()
     .url('Please provide a valid repository or project URL')
-    .refine((value) => /^https?:\/\//i.test(value), 'Repository URL must start with http:// or https://'),
+    .refine(
+      (value) => isSafePublicHttpUrl(value),
+      'Repository URL must be a valid public http:// or https:// URL'
+    ),
   liveUrl: z
     .string()
     .trim()
     .url('Please provide a valid demo URL')
-    .refine((value) => /^https?:\/\//i.test(value), 'Demo URL must start with http:// or https://')
+    .refine(
+      (value) => isSafePublicHttpUrl(value),
+      'Demo URL must be a valid public http:// or https:// URL'
+    )
     .nullable()
     .optional()
     .or(z.literal('')),
@@ -277,3 +329,34 @@ export const activateCreatorSchema = z.object({
 });
 
 export type ActivateCreatorInput = z.infer<typeof activateCreatorSchema>;
+
+export const MIN_PAYOUT_REQUEST_IDR = 50_000;
+
+export const createPayoutRequestSchema = z.object({
+  amountIdr: z.number().int().min(MIN_PAYOUT_REQUEST_IDR).max(500_000_000),
+  bankName: z.string().trim().min(2).max(80),
+  accountNumber: z
+    .string()
+    .trim()
+    .min(6)
+    .max(40)
+    .regex(/^[0-9A-Za-z-\s]+$/, 'Account number must contain only digits, letters, or hyphens'),
+  accountHolder: z.string().trim().min(2).max(120)
+});
+
+export type CreatePayoutRequestInput = z.infer<typeof createPayoutRequestSchema>;
+
+export const processPayoutRequestSchema = z.object({
+  status: z.enum(['APPROVED', 'PAID', 'REJECTED']),
+  adminNote: z.string().trim().max(500).optional()
+});
+
+export type ProcessPayoutRequestInput = z.infer<typeof processPayoutRequestSchema>;
+
+export const auditLogQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(40),
+  offset: z.coerce.number().int().min(0).default(0),
+  action: z.string().trim().max(80).optional()
+});
+
+export type AuditLogQueryInput = z.infer<typeof auditLogQuerySchema>;

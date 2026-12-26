@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env } from '../env';
 
@@ -93,4 +98,27 @@ export async function downloadObjectBuffer(
     throw new Error(`Object ${objectKey} exceeds maximum allowed size of ${maxBytes} bytes`);
   }
   return Buffer.from(bytes);
+}
+
+export function isValidPdfBuffer(buffer: Buffer): boolean {
+  if (buffer.length < 5) {
+    return false;
+  }
+  return buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+}
+
+export async function deleteObjectBestEffort(objectKey: string | null | undefined): Promise<void> {
+  if (!objectKey?.trim()) {
+    return;
+  }
+  try {
+    await s3Client.send(
+      new DeleteObjectCommand({
+        Bucket: env.S3_BUCKET,
+        Key: objectKey
+      })
+    );
+  } catch {
+    return;
+  }
 }

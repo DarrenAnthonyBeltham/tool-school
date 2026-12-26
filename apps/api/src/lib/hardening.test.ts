@@ -1,3 +1,4 @@
+import { isSafePublicHttpUrl } from '@tool-school/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app';
 import { loadEnv } from '../env';
@@ -7,6 +8,14 @@ import {
   completeIdempotentRequest,
   releaseIdempotentRequest
 } from './idempotency';
+import { parseGithubRepoUrl } from './lab-precheck';
+import { isValidPdfBuffer } from './s3';
+import {
+  createPublicInvoiceToken,
+  createUnsubscribeToken,
+  verifyPublicInvoiceToken,
+  verifyUnsubscribeToken
+} from './signed-tokens';
 
 const BASE_PROD_ENV: NodeJS.ProcessEnv = {
   NODE_ENV: 'production',
@@ -177,5 +186,37 @@ describe('API middleware hardening', () => {
       body: hugePayload
     });
     expect(oversizedRes.status).toBe(413);
+  });
+});
+
+describe('P0/P2 security & precheck helpers', () => {
+  it('signs and verifies HKDF purpose-scoped tokens and rejects cross-purpose tampering', () => {
+    const invoiceToken = createPublicInvoiceToken('ord-123');
+    expect(verifyPublicInvoiceToken(invoiceToken)).toEqual({ orderId: 'ord-123' });
+    expect(verifyUnsubscribeToken(invoiceToken)).toBeNull();
+
+    const unsubToken = createUnsubscribeToken('usr-456');
+    expect(verifyUnsubscribeToken(unsubToken)).toEqual({ userId: 'usr-456' });
+    expect(verifyPublicInvoiceToken(unsubToken)).toBeNull();
+  });
+
+  it('blocks SSRF/private URLs while allowing public GitHub URLs', () => {
+    expect(isSafePublicHttpUrl('https://github.com/tool-school/starter')).toBe(true);
+    expect(isSafePublicHttpUrl('http://localhost:4000/admin')).toBe(false);
+    expect(isSafePublicHttpUrl('http://127.0.0.1/secret')).toBe(false);
+    expect(isSafePublicHttpUrl('http://169.254.169.254/latest/meta-data')).toBe(false);
+    expect(isSafePublicHttpUrl('http://10.0.0.5/internal')).toBe(false);
+    expect(isSafePublicHttpUrl('javascript:alert(1)')).toBe(false);
+  });
+
+  it('validates PDF magic bytes and parses GitHub repository URLs', () => {
+    expect(isValidPdfBuffer(Buffer.from('%PDF-1.7\n...'))).toBe(true);
+    expect(isValidPdfBuffer(Buffer.from('<html>not a pdf</html>'))).toBe(false);
+
+    expect(parseGithubRepoUrl('https://github.com/acme/rag-lab.git')).toEqual({
+      owner: 'acme',
+      repo: 'rag-lab'
+    });
+    expect(parseGithubRepoUrl('https://gitlab.com/acme/rag-lab')).toBeNull();
   });
 });

@@ -2,10 +2,10 @@
 
 import type { SessionUser } from '@tool-school/shared';
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from '@tool-school/ui';
-import { ExternalLink, KeyRound, UserCheck } from 'lucide-react';
+import { ExternalLink, KeyRound, Laptop, LogOut, UserCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { apiClientFetch, ClientApiError, getPublicApiUrl } from '@/lib/api-client';
 import { CreatorActivationCard } from './creator-activation-card';
 
@@ -22,6 +22,67 @@ export function AccountSettingsClient({ user }: { user: SessionUser }) {
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  const [sessions, setSessions] = useState<
+    Array<{
+      id: string;
+      ipAddress: string | null;
+      userAgent: string | null;
+      createdAt: string;
+      expiresAt: string;
+      isCurrent: boolean;
+    }>
+  >([]);
+  const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [sessionMessage, setSessionMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    void apiClientFetch<{
+      items: Array<{
+        id: string;
+        ipAddress: string | null;
+        userAgent: string | null;
+        createdAt: string;
+        expiresAt: string;
+        isCurrent: boolean;
+      }>;
+    }>('/api/me/sessions')
+      .then((res) => setSessions(res.items ?? []))
+      .catch(() => undefined)
+      .finally(() => setSessionsLoading(false));
+  }, []);
+
+  async function handleRevokeSession(sessionId: string) {
+    setRevokingId(sessionId);
+    setSessionMessage(null);
+    try {
+      await apiClientFetch(`/api/me/sessions/${sessionId}`, { method: 'DELETE' });
+      setSessions((prev) => prev.filter((item) => item.id !== sessionId));
+      setSessionMessage('Session revoked.');
+    } catch {
+      setSessionMessage('Unable to revoke session.');
+    } finally {
+      setRevokingId(null);
+    }
+  }
+
+  async function handleRevokeOtherSessions() {
+    setRevokingId('all');
+    setSessionMessage(null);
+    try {
+      const res = await apiClientFetch<{ revokedCount: number }>(
+        '/api/me/sessions/revoke-others',
+        { method: 'POST' }
+      );
+      setSessions((prev) => prev.filter((item) => item.isCurrent));
+      setSessionMessage(`Signed out ${res.revokedCount} other session(s).`);
+    } catch {
+      setSessionMessage('Unable to revoke other sessions.');
+    } finally {
+      setRevokingId(null);
+    }
+  }
 
   async function handleSaveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -227,6 +288,79 @@ export function AccountSettingsClient({ user }: { user: SessionUser }) {
               {passwordSaving ? 'Updating...' : 'Change Password'}
             </Button>
           </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Laptop className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                Active Sessions &amp; Devices
+              </CardTitle>
+              <CardDescription className="mt-1">
+                Review active sign-ins and revoke unrecognized devices immediately.
+              </CardDescription>
+            </div>
+            {sessions.some((s) => !s.isCurrent) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={revokingId === 'all'}
+                onClick={() => void handleRevokeOtherSessions()}
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Sign out other devices
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {sessionMessage && (
+            <p className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-800 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300">
+              {sessionMessage}
+            </p>
+          )}
+          {sessionsLoading ? (
+            <p className="text-xs text-zinc-500">Loading active sessions...</p>
+          ) : sessions.length === 0 ? (
+            <p className="text-xs text-zinc-500">No active sessions found.</p>
+          ) : (
+            <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+              {sessions.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="max-w-xs truncate font-medium text-zinc-900 dark:text-zinc-100">
+                        {item.userAgent || 'Browser session'}
+                      </span>
+                      {item.isCurrent && <Badge variant="success">Current</Badge>}
+                    </div>
+                    <p className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                      IP: {item.ipAddress || 'Unknown'} · Started{' '}
+                      {new Date(item.createdAt).toLocaleDateString()}
+                    </p>
+                  </div>
+                  {!item.isCurrent && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={revokingId === item.id}
+                      onClick={() => void handleRevokeSession(item.id)}
+                    >
+                      Revoke
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
 

@@ -42,12 +42,17 @@ export const courses = pgTable(
     priceIdr: integer('price_idr').notNull(),
     coverKey: text('cover_key'),
     status: courseStatusEnum('status').notNull().default('DRAFT'),
+    searchVector: tsvector('search_vector').generatedAlwaysAs(
+      (): SQL =>
+        sql`to_tsvector('english', coalesce("title", '') || ' ' || coalesce("summary", '') || ' ' || coalesce("category", ''))`
+    ),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
   },
   (table) => [
     index('courses_status_created_at_idx').on(table.status, desc(table.createdAt)),
-    index('courses_creator_id_idx').on(table.creatorId)
+    index('courses_creator_id_idx').on(table.creatorId),
+    index('courses_search_vector_gin_idx').using('gin', table.searchVector)
   ]
 );
 

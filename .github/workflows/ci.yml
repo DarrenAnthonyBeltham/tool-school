@@ -77,5 +77,8 @@ jobs:
       - name: Run unit and DB-backed integration tests
         run: pnpm test
 
+      - name: Seed demo fixtures and run deterministic AI evals
+        run: pnpm db:seed && pnpm ai:evals -- --local
+
       - name: Build web application
         run: pnpm --filter @tool-school/web build

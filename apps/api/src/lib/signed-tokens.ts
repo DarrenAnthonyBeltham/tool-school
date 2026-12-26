@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 import { env } from '../env';
 
 interface PublicInvoiceTokenPayload {
@@ -16,10 +16,37 @@ interface UnsubscribeTokenPayload {
 const DEFAULT_INVOICE_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
 const DEFAULT_UNSUBSCRIBE_TOKEN_TTL_SECONDS = 365 * 24 * 60 * 60;
 
+const derivedKeyCache = new Map<string, Buffer>();
+
+function getDerivedPurposeKey(purpose: string): Buffer {
+  const cached = derivedKeyCache.get(purpose);
+  if (cached) {
+    return cached;
+  }
+  const baseSecret = env.SIGNED_TOKEN_SECRET ?? env.BETTER_AUTH_SECRET;
+  const derived = Buffer.from(
+    hkdfSync('sha256', baseSecret, '', `tool-school:signed-token:${purpose}`, 32)
+  );
+  derivedKeyCache.set(purpose, derived);
+  return derived;
+}
+
 function signPayload(purpose: string, encodedPayload: string): string {
+  return createHmac('sha256', getDerivedPurposeKey(purpose))
+    .update(`${purpose}:${encodedPayload}`)
+    .digest('base64url');
+}
+
+function signLegacyPayload(purpose: string, encodedPayload: string): string {
   return createHmac('sha256', env.BETTER_AUTH_SECRET)
     .update(`${purpose}:${encodedPayload}`)
     .digest('base64url');
+}
+
+function constantTimeEquals(a: string, b: string): boolean {
+  const aBuf = Buffer.from(a, 'utf8');
+  const bBuf = Buffer.from(b, 'utf8');
+  return aBuf.length === bBuf.length && timingSafeEqual(aBuf, bBuf);
 }
 
 function verifySignedPayload<T extends { purpose: string; exp: number }>(params: {
@@ -38,12 +65,13 @@ function verifySignedPayload<T extends { purpose: string; exp: number }>(params:
   }
 
   const expectedSig = signPayload(params.purpose, encoded);
-  const providedBuf = Buffer.from(providedSig, 'utf8');
-  const expectedBuf = Buffer.from(expectedSig, 'utf8');
-  if (
-    providedBuf.length !== expectedBuf.length ||
-    !timingSafeEqual(providedBuf, expectedBuf)
-  ) {
+  const validDerived = constantTimeEquals(providedSig, expectedSig);
+  const validLegacy =
+    !validDerived &&
+    !env.SIGNED_TOKEN_SECRET &&
+    constantTimeEquals(providedSig, signLegacyPayload(params.purpose, encoded));
+
+  if (!validDerived && !validLegacy) {
     return null;
   }
 

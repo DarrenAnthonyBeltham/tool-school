@@ -78,6 +78,13 @@
       "when": 1798102569250,
       "tag": "0010_hardening_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798258595028,
+      "tag": "0011_advanced_platform_and_security",
+      "breakpoints": true
     }
   ]
 }

@@ -11,7 +11,7 @@ import { Hono } from 'hono';
 import { db } from '../../lib/db';
 import { enqueueChapterIndexJob } from '../../lib/queue';
 import { triggerWebRevalidation } from '../../lib/revalidate';
-import { createChapterPdfUploadUrl } from '../../lib/s3';
+import { createChapterPdfUploadUrl, deleteObjectBestEffort } from '../../lib/s3';
 import { parseJsonBody, parseUuidParam } from '../../lib/validation';
 import { getAuthenticatedUser } from '../../middleware/auth';
 import type { AppBindings } from '../../types';
@@ -69,6 +69,16 @@ studioChapterRoutes.patch('/courses/:courseRef/chapters/:chapterId', async (c) =
   const chapterId = parseUuidParam(c.req.param('chapterId'), 'chapterId');
 
   const body = await parseJsonBody(c, updateChapterSchema);
+  let previousPdfKey: string | null = null;
+  if (body.pdfKey !== undefined) {
+    const existingPdfRows = await db
+      .select({ pdfKey: chapters.pdfKey })
+      .from(chapters)
+      .where(and(eq(chapters.id, chapterId), eq(chapters.courseId, course.id)))
+      .limit(1);
+    previousPdfKey = existingPdfRows[0]?.pdfKey ?? null;
+  }
+
   const requiresReindex =
     body.title !== undefined ||
     body.contentMd !== undefined ||
@@ -87,6 +97,10 @@ studioChapterRoutes.patch('/courses/:courseRef/chapters/:chapterId', async (c) =
   const chapter = updatedRows[0];
   if (!chapter) {
     throw new AppError('NOT_FOUND', 404, 'Chapter not found');
+  }
+
+  if (previousPdfKey && previousPdfKey !== chapter.pdfKey) {
+    void deleteObjectBestEffort(previousPdfKey);
   }
 
   if (requiresReindex) {
@@ -220,10 +234,14 @@ studioChapterRoutes.delete('/courses/:courseRef/chapters/:chapterId', async (c) 
   const deletedRows = await db
     .delete(chapters)
     .where(and(eq(chapters.id, chapterId), eq(chapters.courseId, course.id)))
-    .returning({ id: chapters.id });
+    .returning({ id: chapters.id, pdfKey: chapters.pdfKey });
 
   if (!deletedRows[0]) {
     throw new AppError('NOT_FOUND', 404, 'Chapter not found');
+  }
+
+  if (deletedRows[0].pdfKey) {
+    void deleteObjectBestEffort(deletedRows[0].pdfKey);
   }
 
   void triggerWebRevalidation(['courses', `course:${course.slug}`]);

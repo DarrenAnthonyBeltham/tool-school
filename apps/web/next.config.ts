@@ -1,5 +1,64 @@
 import type { NextConfig } from 'next';
 
+function extractOrigin(url: string | undefined): string | null {
+  if (!url?.trim()) {
+    return null;
+  }
+  try {
+    return new URL(url.trim()).origin;
+  } catch {
+    return null;
+  }
+}
+
+function buildContentSecurityPolicy(): string {
+  const isDev = process.env.NODE_ENV !== 'production';
+  const apiOrigin = extractOrigin(process.env.NEXT_PUBLIC_API_URL);
+  const plausibleOrigin = process.env.NEXT_PUBLIC_PLAUSIBLE_DOMAIN
+    ? extractOrigin(
+        process.env.NEXT_PUBLIC_PLAUSIBLE_SCRIPT_URL ??
+          'https://plausible.io/js/script.tagged-events.js'
+      )
+    : null;
+  const sentryOrigin = extractOrigin(process.env.NEXT_PUBLIC_SENTRY_DSN);
+
+  const scriptSrc = ["'self'", "'unsafe-inline'"];
+  if (isDev) {
+    scriptSrc.push("'unsafe-eval'");
+  }
+  if (plausibleOrigin) {
+    scriptSrc.push(plausibleOrigin);
+  }
+
+  const connectSrc = ["'self'"];
+  if (apiOrigin) {
+    connectSrc.push(apiOrigin);
+  }
+  if (plausibleOrigin) {
+    connectSrc.push(plausibleOrigin);
+  }
+  if (sentryOrigin) {
+    connectSrc.push(sentryOrigin);
+  }
+  if (isDev) {
+    connectSrc.push('http://localhost:4000', 'ws://localhost:3000');
+  }
+
+  return [
+    "default-src 'self'",
+    `script-src ${scriptSrc.join(' ')}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    `connect-src ${connectSrc.join(' ')}`,
+    "frame-src 'self' blob:",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'"
+  ].join('; ');
+}
+
 const nextConfig: NextConfig = {
   output:
     process.platform === 'win32' && process.env.NEXT_STANDALONE !== 'true'
@@ -34,6 +93,7 @@ const nextConfig: NextConfig = {
       {
         source: '/(.*)',
         headers: [
+          { key: 'Content-Security-Policy', value: buildContentSecurityPolicy() },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },

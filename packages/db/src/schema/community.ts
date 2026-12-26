@@ -1,3 +1,4 @@
+import type { LabPrecheckReport } from '@tool-school/shared';
 import { desc, sql } from 'drizzle-orm';
 import {
   boolean,
@@ -139,6 +140,7 @@ export const labSubmissions = pgTable(
     appealCount: integer('appeal_count').notNull().default(0),
     appealReason: text('appeal_reason'),
     appealedAt: timestamp('appealed_at', { withTimezone: true }),
+    precheckJson: jsonb('precheck_json').$type<LabPrecheckReport | null>(),
     submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
     reviewedAt: timestamp('reviewed_at', { withTimezone: true })
   },
@@ -234,5 +236,23 @@ export const chapterDiscussions = pgTable(
     ),
     index('chapter_discussions_course_id_idx').on(table.courseId),
     index('chapter_discussions_parent_id_idx').on(table.parentId)
+  ]
+);
+
+export const auditLogs = pgTable(
+  'audit_logs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    actorId: uuid('actor_id').references(() => users.id, { onDelete: 'set null' }),
+    action: text('action').notNull(),
+    targetType: text('target_type').notNull(),
+    targetId: text('target_id'),
+    metadataJson: jsonb('metadata_json').$type<Record<string, unknown> | null>(),
+    ipAddress: text('ip_address'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    index('audit_logs_created_at_idx').on(desc(table.createdAt)),
+    index('audit_logs_actor_id_created_at_idx').on(table.actorId, desc(table.createdAt))
   ]
 );

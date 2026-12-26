@@ -146,3 +146,12 @@ export type ChatQuizStatus = z.infer<typeof chatQuizStatusSchema>;
 export const CHAPTER_CHUNK_TYPES = ['concept', 'code', 'lab', 'pdf'] as const;
 export const chapterChunkTypeSchema = z.enum(CHAPTER_CHUNK_TYPES);
 export type ChapterChunkType = z.infer<typeof chapterChunkTypeSchema>;
+
+export const PAYOUT_REQUEST_STATUSES = [
+  'PENDING',
+  'APPROVED',
+  'PAID',
+  'REJECTED'
+] as const;
+export const payoutRequestStatusSchema = z.enum(PAYOUT_REQUEST_STATUSES);
+export type PayoutRequestStatus = z.infer<typeof payoutRequestStatusSchema>;

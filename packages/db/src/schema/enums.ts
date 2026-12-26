@@ -13,6 +13,7 @@ import {
   ORDER_STATUSES,
   ORDER_TYPES,
   PAYMENT_PROVIDERS,
+  PAYOUT_REQUEST_STATUSES,
   PLAN_TIERS,
   USER_ROLES
 } from '@tool-school/shared';
@@ -43,4 +44,8 @@ export const notificationEventTypeEnum = pgEnum(
 export const notificationStatusEnum = pgEnum(
   'notification_status',
   NOTIFICATION_STATUSES
+);
+export const payoutRequestStatusEnum = pgEnum(
+  'payout_request_status',
+  PAYOUT_REQUEST_STATUSES
 );

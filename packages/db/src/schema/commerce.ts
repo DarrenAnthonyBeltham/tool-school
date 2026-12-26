@@ -18,6 +18,7 @@ import {
   orderStatusEnum,
   orderTypeEnum,
   paymentProviderEnum,
+  payoutRequestStatusEnum,
   planTierEnum
 } from './enums';
 import { chapters, courses } from './learning';
@@ -125,4 +126,56 @@ export const promoCodes = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
   },
   (table) => [index('promo_codes_is_active_idx').on(table.isActive)]
+);
+
+export const creatorPayoutRequests = pgTable(
+  'creator_payout_requests',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    creatorId: uuid('creator_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    amountIdr: integer('amount_idr').notNull(),
+    bankName: text('bank_name').notNull(),
+    accountNumber: text('account_number').notNull(),
+    accountHolder: text('account_holder').notNull(),
+    status: payoutRequestStatusEnum('status').notNull().default('PENDING'),
+    adminNote: text('admin_note'),
+    processedBy: uuid('processed_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    processedAt: timestamp('processed_at', { withTimezone: true })
+  },
+  (table) => [
+    index('creator_payout_requests_creator_created_idx').on(
+      table.creatorId,
+      desc(table.createdAt)
+    ),
+    index('creator_payout_requests_status_created_idx').on(table.status, table.createdAt)
+  ]
+);
+
+export const referralRewards = pgTable(
+  'referral_rewards',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    referrerUserId: uuid('referrer_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    referredUserId: uuid('referred_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    triggerOrderId: uuid('trigger_order_id')
+      .notNull()
+      .unique()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    promoCode: text('promo_code').notNull().unique(),
+    discountPercent: integer('discount_percent').notNull().default(15),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    index('referral_rewards_referrer_created_idx').on(
+      table.referrerUserId,
+      desc(table.createdAt)
+    )
+  ]
 );

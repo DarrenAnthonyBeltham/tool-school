@@ -9,7 +9,7 @@ import { env } from '../env';
 import { db } from './db';
 import { invalidateCourseRagCache } from './redis';
 import { triggerWebRevalidation } from './revalidate';
-import { downloadObjectBuffer } from './s3';
+import { downloadObjectBuffer, isValidPdfBuffer } from './s3';
 
 export interface IndexChapterResult {
   indexed: boolean;
@@ -55,6 +55,9 @@ export async function indexChapterById(params: {
   let pdfPages: Array<{ pageNumber: number; text: string }> = [];
   if (chapter.pdfKey) {
     const pdfBuffer = await downloadObjectBuffer(chapter.pdfKey);
+    if (!isValidPdfBuffer(pdfBuffer)) {
+      throw new Error(`Uploaded object ${chapter.pdfKey} is not a valid PDF document`);
+    }
     pdfPages = await extractPdfPages(pdfBuffer);
   }
 

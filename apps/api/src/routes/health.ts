@@ -1,17 +1,17 @@
-import { users } from '@tool-school/db';
+import { sessions, users } from '@tool-school/db';
 import {
   activateCreatorSchema,
   AppError,
   updateAccountProfileSchema
 } from '@tool-school/shared';
-import { eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../env';
 import { isGoogleOAuthEnabled } from '../lib/auth';
 import { db, pool } from '../lib/db';
 import { checkWorkerHeartbeat } from '../lib/queue';
 import { redis } from '../lib/redis';
-import { parseJsonBody } from '../lib/validation';
+import { parseJsonBody, parseUuidParam } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
 import type { AppBindings } from '../types';
 
@@ -182,4 +182,63 @@ healthRoutes.post('/api/me/become-creator', requireAuth, async (c) => {
     user: updated[0],
     activated: true
   });
+});
+
+healthRoutes.get('/api/me/sessions', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  const currentSessionId = c.get('sessionId');
+  const now = new Date();
+
+  const rows = await db
+    .select({
+      id: sessions.id,
+      ipAddress: sessions.ipAddress,
+      userAgent: sessions.userAgent,
+      createdAt: sessions.createdAt,
+      expiresAt: sessions.expiresAt
+    })
+    .from(sessions)
+    .where(and(eq(sessions.userId, user.id), gt(sessions.expiresAt, now)))
+    .orderBy(desc(sessions.createdAt))
+    .limit(25);
+
+  return c.json({
+    items: rows.map((row) => ({
+      ...row,
+      isCurrent: row.id === currentSessionId
+    }))
+  });
+});
+
+healthRoutes.delete('/api/me/sessions/:sessionId', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  const sessionId = parseUuidParam(c.req.param('sessionId'), 'sessionId');
+
+  const deleted = await db
+    .delete(sessions)
+    .where(and(eq(sessions.id, sessionId), eq(sessions.userId, user.id)))
+    .returning({ id: sessions.id });
+
+  if (!deleted[0]) {
+    throw new AppError('NOT_FOUND', 404, 'Active session not found');
+  }
+
+  return c.json({ revoked: true, sessionId });
+});
+
+healthRoutes.post('/api/me/sessions/revoke-others', requireAuth, async (c) => {
+  const user = getAuthenticatedUser(c);
+  const currentSessionId = c.get('sessionId');
+
+  const conditions = [eq(sessions.userId, user.id)];
+  if (currentSessionId) {
+    conditions.push(ne(sessions.id, currentSessionId));
+  }
+
+  const deleted = await db
+    .delete(sessions)
+    .where(and(...conditions))
+    .returning({ id: sessions.id });
+
+  return c.json({ revokedCount: deleted.length });
 });

@@ -26,6 +26,7 @@ export interface DatabaseClientOptions {
   queryTimeoutMs?: number;
   statementTimeoutMs?: number;
   idleInTransactionSessionTimeoutMs?: number;
+  sslRejectUnauthorized?: boolean;
   onPoolError?: (error: Error) => void;
 }
 
@@ -61,7 +62,9 @@ export function createDatabaseClient(
           statement_timeout: statementTimeoutMs,
           idle_in_transaction_session_timeout: idleInTxTimeoutMs
         }),
-    ssl: useSsl ? { rejectUnauthorized: false } : undefined
+    ssl: useSsl
+      ? { rejectUnauthorized: options?.sslRejectUnauthorized ?? false }
+      : undefined
   });
 
   pool.on('error', (error) => {
