@@ -10,7 +10,8 @@ import { Hono } from 'hono';
 import { env } from '../env';
 import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
-import { runGithubLabPrecheck } from '../lib/lab-precheck';
+import { persistLabPrecheckReport } from '../lib/lab-grade-worker';
+import { enqueueLabGradeJob } from '../lib/queue';
 import { enqueueLifecycleNotification } from '../lib/notifications';
 import { enforceFixedWindowRateLimit } from '../lib/rate-limit';
 import { parseJsonBody, parseQueryParams, parseUuidParam } from '../lib/validation';
@@ -80,6 +81,8 @@ labRoutes.get('/showcase', async (c) => {
   ]);
 
   const total = countRows[0]?.total ?? 0;
+
+  c.header('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120');
 
   return c.json({
     items: rows,
@@ -235,6 +238,7 @@ labRoutes.put('/:labId/submit', requireAuth, async (c) => {
         reviewerFeedback: null,
         appealReason: null,
         appealedAt: null,
+        precheckJson: null,
         submittedAt: now,
         reviewedAt: null
       }
@@ -243,14 +247,22 @@ labRoutes.put('/:labId/submit', requireAuth, async (c) => {
 
   const savedSubmission = upserted[0];
   if (savedSubmission && env.NODE_ENV !== 'test') {
-    void runGithubLabPrecheck(body.repoUrl, sanitizedChecked.length)
-      .then((report) =>
-        db
-          .update(labSubmissions)
-          .set({ precheckJson: report })
-          .where(eq(labSubmissions.id, savedSubmission.id))
-      )
-      .catch(() => undefined);
+    const queued = await enqueueLabGradeJob({
+      submissionId: savedSubmission.id,
+      labId,
+      userId: user.id,
+      repoUrl: body.repoUrl,
+      checkedCount: sanitizedChecked.length,
+      submittedAtIso: now.toISOString()
+    });
+    if (!queued) {
+      void persistLabPrecheckReport({
+        submissionId: savedSubmission.id,
+        submittedAt: now,
+        repoUrl: body.repoUrl,
+        checkedCount: sanitizedChecked.length
+      }).catch(() => undefined);
+    }
   }
 
   if (savedSubmission && record.courseCreatorId !== user.id) {

@@ -16,14 +16,24 @@ export default async function BillingPage({
     course?: string;
     courseSlug?: string;
     orderId?: string;
+    payment?: string;
   }>;
 }) {
+  const params = await searchParams;
+  const preservedQuery = new URLSearchParams();
+  if (params.course) preservedQuery.set('course', params.course);
+  if (params.courseSlug) preservedQuery.set('courseSlug', params.courseSlug);
+  if (params.orderId) preservedQuery.set('orderId', params.orderId);
+  if (params.payment) preservedQuery.set('payment', params.payment);
+  const nextPath =
+    preservedQuery.size > 0 ? `/billing?${preservedQuery.toString()}` : '/billing';
+  const loginRedirectUrl = `/login?next=${encodeURIComponent(nextPath)}`;
+
   const hasCookie = await hasServerSessionCookie();
   if (!hasCookie) {
-    redirect('/login?next=/billing');
+    redirect(loginRedirectUrl);
   }
 
-  const params = await searchParams;
   const targetCourseSlug = (params.course ?? params.courseSlug)?.trim() || null;
 
   const [user, overview, checkoutCourse] = await Promise.all([
@@ -37,7 +47,7 @@ export default async function BillingPage({
   ]);
 
   if (!user) {
-    redirect('/login?next=/billing');
+    redirect(loginRedirectUrl);
   }
 
   if (!overview) {

@@ -21,6 +21,7 @@ function buildContentSecurityPolicy(): string {
       )
     : null;
   const sentryOrigin = extractOrigin(process.env.NEXT_PUBLIC_SENTRY_DSN);
+  const s3Origin = extractOrigin(process.env.NEXT_PUBLIC_S3_ORIGIN);
 
   const scriptSrc = ["'self'", "'unsafe-inline'"];
   if (isDev) {
@@ -34,6 +35,9 @@ function buildContentSecurityPolicy(): string {
   if (apiOrigin) {
     connectSrc.push(apiOrigin);
   }
+  if (s3Origin) {
+    connectSrc.push(s3Origin);
+  }
   if (plausibleOrigin) {
     connectSrc.push(plausibleOrigin);
   }
@@ -41,12 +45,13 @@ function buildContentSecurityPolicy(): string {
     connectSrc.push(sentryOrigin);
   }
   if (isDev) {
-    connectSrc.push('http://localhost:4000', 'ws://localhost:3000');
+    connectSrc.push('http://localhost:4000', 'http://localhost:9000', 'ws://localhost:3000');
   }
 
   return [
     "default-src 'self'",
     `script-src ${scriptSrc.join(' ')}`,
+    "worker-src 'self' blob:",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",

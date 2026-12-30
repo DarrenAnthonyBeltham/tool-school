@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { promoCodes, referralRewards, users } from '@tool-school/db';
+import { orders, promoCodes, referralRewards, users } from '@tool-school/db';
 import { claimReferralSchema } from '@tool-school/shared';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -22,11 +22,23 @@ billingReferralRoutes.get('/referral', requireAuth, async (c) => {
 
   let code = userRows[0]?.referralCode ?? null;
   if (!code) {
-    code = `TS-${randomBytes(4).toString('hex').toUpperCase()}`;
-    await db
+    const candidate = `TS-${randomBytes(4).toString('hex').toUpperCase()}`;
+    const updated = await db
       .update(users)
-      .set({ referralCode: code, updatedAt: new Date() })
-      .where(eq(users.id, user.id));
+      .set({ referralCode: candidate, updatedAt: new Date() })
+      .where(and(eq(users.id, user.id), isNull(users.referralCode)))
+      .returning({ referralCode: users.referralCode });
+
+    if (updated[0]?.referralCode) {
+      code = updated[0].referralCode;
+    } else {
+      const refetched = await db
+        .select({ referralCode: users.referralCode })
+        .from(users)
+        .where(eq(users.id, user.id))
+        .limit(1);
+      code = refetched[0]?.referralCode ?? candidate;
+    }
   }
 
   const [referredRows, rewardRows] = await Promise.all([
@@ -42,7 +54,8 @@ billingReferralRoutes.get('/referral', requireAuth, async (c) => {
         createdAt: referralRewards.createdAt,
         usedCount: promoCodes.usedCount,
         maxUses: promoCodes.maxUses,
-        expiresAt: promoCodes.expiresAt
+        expiresAt: promoCodes.expiresAt,
+        isActive: promoCodes.isActive
       })
       .from(referralRewards)
       .leftJoin(promoCodes, eq(referralRewards.promoCode, promoCodes.code))
@@ -62,7 +75,8 @@ billingReferralRoutes.get('/referral', requireAuth, async (c) => {
       discountPercent: row.discountPercent,
       createdAt: row.createdAt,
       expiresAt: row.expiresAt,
-      isRedeemed: row.maxUses !== null && (row.usedCount ?? 0) >= row.maxUses
+      isRedeemed: row.maxUses !== null && (row.usedCount ?? 0) >= row.maxUses,
+      isRevoked: row.isActive === false
     }))
   });
 });
@@ -72,16 +86,21 @@ billingReferralRoutes.post('/referral/claim', requireAuth, async (c) => {
   const body = await parseJsonBody(c, claimReferralSchema);
   const normalizedCode = body.referralCode.trim().toUpperCase();
 
-  const [selfRows, referrerRows] = await Promise.all([
+  const [selfRows, referrerRows, existingPaidOrderRows] = await Promise.all([
     db
       .select({ referredByUserId: users.referredByUserId })
       .from(users)
       .where(eq(users.id, user.id))
       .limit(1),
     db
-      .select({ id: users.id })
+      .select({ id: users.id, referredByUserId: users.referredByUserId })
       .from(users)
       .where(eq(users.referralCode, normalizedCode))
+      .limit(1),
+    db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(and(eq(orders.userId, user.id), eq(orders.status, 'PAID')))
       .limit(1)
   ]);
 
@@ -89,9 +108,17 @@ billingReferralRoutes.post('/referral/claim', requireAuth, async (c) => {
     return c.json({ attributed: false, reason: 'already_attributed' });
   }
 
+  if (existingPaidOrderRows[0]) {
+    return c.json({ attributed: false, reason: 'existing_customer' });
+  }
+
   const referrer = referrerRows[0];
   if (!referrer || referrer.id === user.id) {
     return c.json({ attributed: false, reason: 'invalid_code' });
+  }
+
+  if (referrer.referredByUserId === user.id) {
+    return c.json({ attributed: false, reason: 'circular_referral' });
   }
 
   const updated = await db

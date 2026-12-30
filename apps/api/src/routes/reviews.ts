@@ -16,9 +16,10 @@ import {
 } from '@tool-school/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { recordAuditLog } from '../lib/audit';
 import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
-import { enforceFixedWindowRateLimit } from '../lib/rate-limit';
+import { enforceFixedWindowRateLimit, extractClientIp } from '../lib/rate-limit';
 import { triggerWebRevalidation } from '../lib/revalidate';
 import { parseJsonBody, parseQueryParams, parseUuidParam } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth, requireRole } from '../middleware/auth';
@@ -462,6 +463,7 @@ reviewRoutes.patch(
   requireAuth,
   requireRole(['ADMIN']),
   async (c) => {
+    const actor = getAuthenticatedUser(c);
     const reviewId = parseUuidParam(c.req.param('reviewId'), 'reviewId');
     const body = await parseJsonBody(c, moderateCourseReviewSchema);
 
@@ -481,6 +483,15 @@ reviewRoutes.patch(
     if (!updated[0]) {
       throw new AppError('NOT_FOUND', 404, 'Review not found');
     }
+
+    await recordAuditLog({
+      actorId: actor.id,
+      action: 'REVIEW_MODERATED',
+      targetType: 'course_review',
+      targetId: reviewId,
+      metadata: { isHidden: body.isHidden },
+      ipAddress: extractClientIp(c.req.raw.headers)
+    });
 
     return c.json({ review: updated[0] });
   }

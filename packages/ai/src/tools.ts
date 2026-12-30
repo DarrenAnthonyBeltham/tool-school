@@ -23,6 +23,15 @@ import { createOpenRouterClient, hasRealOpenRouterKey } from './openrouter';
 import { retrieveCourseScopedChunks } from './retriever';
 
 export const MODULE_3D_NODE_WHITELIST: Record<string, readonly string[]> = {
+  'system-architecture': [
+    'client-browser',
+    'caddy-proxy',
+    'hono-api',
+    'redis-lua',
+    'pgvector-db',
+    'bullmq-worker',
+    'openrouter-llm'
+  ],
   'rag-pipeline': [
     'client-app',
     'hono-api',
@@ -251,7 +260,9 @@ export async function executeExplainQuizConcept(
   params: CreateCourseTutorToolsParams,
   input: { conceptQuery: string; chapterId?: string }
 ) {
-  const targetChapterId = input.chapterId ?? params.activeChapterId ?? null;
+  const normalizedChapterId =
+    input.chapterId && input.chapterId.trim().length > 0 ? input.chapterId : undefined;
+  const targetChapterId = normalizedChapterId ?? params.activeChapterId ?? null;
   const topK = Math.min(3, params.ragTopK ?? 4);
   const queryEmbedding = await resolveQueryEmbedding(
     input.conceptQuery,
@@ -467,7 +478,7 @@ export function createCourseTutorTools(params: CreateCourseTutorToolsParams) {
         'Retrieve underlying curriculum concepts related to a quiz topic without accessing or revealing correct quiz answers.',
       parameters: z.object({
         conceptQuery: z.string().trim().min(2).max(300),
-        chapterId: z.string().uuid().optional()
+        chapterId: z.union([z.string().uuid(), z.literal('')]).optional()
       }),
       execute: async (input) => executeExplainQuizConcept(params, input)
     }),

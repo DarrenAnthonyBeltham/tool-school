@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   AI_TUNING,
+  buildContextualRetrievalQuery,
   buildCourseTutorSystemPrompt,
   createCourseTutorTools,
   createOpenRouterChatModel,
@@ -11,7 +12,8 @@ import {
   hasRealOpenRouterKey,
   queryChapterOutline,
   queryStudentProgress,
-  retrieveCourseScopedChunks
+  retrieveCourseScopedChunks,
+  verifyResponseCitations
 } from '@tool-school/ai';
 import { aiUsageLogs, chapters, courses } from '@tool-school/db';
 import {
@@ -59,7 +61,12 @@ import {
   reserveMonthlyAiQuota,
   reserveMonthlyQuizQuota
 } from '../lib/rate-limit';
-import { getRagQueryCacheKey, isAiCircuitBreakerEnabled, redis } from '../lib/redis';
+import {
+  getCourseRagCacheVersion,
+  getRagQueryCacheKey,
+  isAiCircuitBreakerEnabled,
+  redis
+} from '../lib/redis';
 import { parseJsonBody, parseQueryParams, parseUuidParam } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
 import type { AppBindings } from '../types';
@@ -321,17 +328,45 @@ aiRoutes.post('/tutor', async (c) => {
 
   try {
     const startedAt = Date.now();
+    const logger = c.get('logger');
     const liveOpenRouter = hasRealOpenRouterKey(env.OPENROUTER_API_KEY);
     const ragTopK = plan.entitlements.ragTopK;
     const minSimilarity = liveOpenRouter
       ? AI_TUNING.tutorMinSimilarityLive
       : AI_TUNING.tutorMinSimilarityFallback;
-    const normalizedQuery = lastUserMessage.content.trim().toLowerCase();
+
+    const [activeChapterTitle, ragVersion] = await Promise.all([
+      effectiveChapterId
+        ? db
+            .select({ title: chapters.title })
+            .from(chapters)
+            .where(
+              and(eq(chapters.id, effectiveChapterId), eq(chapters.courseId, course.id))
+            )
+            .limit(1)
+            .then((rows) => rows[0]?.title ?? null)
+        : Promise.resolve(null),
+      getCourseRagCacheVersion(course.id)
+    ]);
+
+    const retrievalQuery =
+      buildContextualRetrievalQuery({
+        messages: body.messages,
+        selectedSnippet: body.pageContext?.selectedSnippet ?? null,
+        activeChapterTitle
+      }) || lastUserMessage.content.trim();
+
+    const normalizedQuery = retrievalQuery.trim().toLowerCase();
     const queryHash = createHash('sha256')
       .update(`${normalizedQuery}|${ragTopK}|${liveOpenRouter ? 'live' : 'det'}`)
       .digest('hex')
       .slice(0, 24);
-    const ragCacheKey = getRagQueryCacheKey(course.id, effectiveChapterId, queryHash);
+    const ragCacheKey = getRagQueryCacheKey(
+      course.id,
+      effectiveChapterId,
+      queryHash,
+      ragVersion
+    );
 
     let retrievedChunks: RetrievedChunkCitation[] | null = null;
     try {
@@ -347,7 +382,7 @@ aiRoutes.post('/tutor', async (c) => {
     }
 
     if (!retrievedChunks) {
-      const queryEmbedding = await generateSingleEmbedding(lastUserMessage.content, {
+      const queryEmbedding = await generateSingleEmbedding(retrievalQuery, {
         apiKey: env.OPENROUTER_API_KEY,
         model: env.OPENROUTER_EMBEDDING_MODEL,
         appUrl: env.NEXT_PUBLIC_APP_URL
@@ -357,7 +392,7 @@ aiRoutes.post('/tutor', async (c) => {
         db,
         courseId: course.id,
         queryEmbedding,
-        queryText: lastUserMessage.content,
+        queryText: retrievalQuery,
         activeChapterId: effectiveChapterId,
         topK: ragTopK,
         minSimilarity
@@ -400,6 +435,8 @@ aiRoutes.post('/tutor', async (c) => {
         quizStatus: body.pageContext?.quizStatus ?? null
       });
 
+      const grounding = verifyResponseCitations(replyText, retrievedChunks);
+
       const promptTokens =
         Math.ceil(lastUserMessage.content.length / AI_TUNING.charsPerTokenEstimate) +
         retrievedChunks.length * AI_TUNING.tutorFallbackChunkTokenEstimate;
@@ -409,6 +446,20 @@ aiRoutes.post('/tutor', async (c) => {
       );
       const modelLabel = `${activeChatModel}:fallback`;
       const costUsd = estimateTokenCostUsd(activeChatModel, promptTokens, completionTokens);
+      const fallbackAssistantMessageId = randomUUID();
+
+      if (!grounding.allGrounded) {
+        logger.warn(
+          {
+            threadId: thread.id,
+            messageId: fallbackAssistantMessageId,
+            courseId: course.id,
+            citedChapterPositions: grounding.citedChapterPositions,
+            ungroundedChapterPositions: grounding.ungroundedChapterPositions
+          },
+          'tutor_ungrounded_citations_detected'
+        );
+      }
 
       const { assistantMessageId } = await persistChatExchange({
         threadId: thread.id,
@@ -419,8 +470,13 @@ aiRoutes.post('/tutor', async (c) => {
         planTier,
         userMessageText: lastUserMessage.content,
         pageContext: body.pageContext ?? null,
+        assistantMessageId: fallbackAssistantMessageId,
         assistantText: replyText,
-        assistantParts: buildAssistantMessageParts({ text: replyText }),
+        assistantParts: buildAssistantMessageParts({
+          text: replyText,
+          sources,
+          grounding
+        }),
         modelId: modelLabel,
         promptTokens,
         completionTokens,
@@ -483,8 +539,6 @@ aiRoutes.post('/tutor', async (c) => {
         await refundMonthlyAiQuota(user.id);
       }
     };
-
-    const logger = c.get('logger');
 
     return createDataStreamResponse({
       headers: responseHeaders,
@@ -576,6 +630,20 @@ aiRoutes.post('/tutor', async (c) => {
               promptTokens,
               completionTokens
             );
+            const grounding = verifyResponseCitations(text, retrievedChunks);
+
+            if (!grounding.allGrounded) {
+              logger.warn(
+                {
+                  threadId: thread.id,
+                  messageId: assistantMessageId,
+                  courseId: course.id,
+                  citedChapterPositions: grounding.citedChapterPositions,
+                  ungroundedChapterPositions: grounding.ungroundedChapterPositions
+                },
+                'tutor_ungrounded_citations_detected'
+              );
+            }
 
             try {
               await persistChatExchange({
@@ -589,7 +657,12 @@ aiRoutes.post('/tutor', async (c) => {
                 pageContext: body.pageContext ?? null,
                 assistantMessageId,
                 assistantText: text,
-                assistantParts: buildAssistantMessageParts({ text, steps }),
+                assistantParts: buildAssistantMessageParts({
+                  text,
+                  steps,
+                  sources,
+                  grounding
+                }),
                 modelId: resolvedModel,
                 openRouterGenerationId: response?.id ?? null,
                 promptTokens,
@@ -634,6 +707,15 @@ aiRoutes.post('/tutor', async (c) => {
 aiRoutes.post('/quiz', async (c) => {
   const user = getAuthenticatedUser(c);
   const body = await parseJsonBody(c, autoQuizRequestSchema);
+
+  if (await isAiCircuitBreakerEnabled()) {
+    throw new AppError(
+      'SERVICE_UNAVAILABLE',
+      503,
+      'AI Auto-Quiz is temporarily paused while platform usage limits are reviewed. Please try again shortly.',
+      { circuitBreaker: true }
+    );
+  }
 
   const course = await assertCourseAiAccess({
     userId: user.id,
@@ -741,6 +823,15 @@ aiRoutes.post('/quiz', async (c) => {
 aiRoutes.post('/summary', async (c) => {
   const user = getAuthenticatedUser(c);
   const body = await parseJsonBody(c, chapterSummaryRequestSchema);
+
+  if (await isAiCircuitBreakerEnabled()) {
+    throw new AppError(
+      'SERVICE_UNAVAILABLE',
+      503,
+      'Chapter Executive Briefs are temporarily paused while platform usage limits are reviewed. Please try again shortly.',
+      { circuitBreaker: true }
+    );
+  }
 
   const course = await assertCourseAiAccess({
     userId: user.id,

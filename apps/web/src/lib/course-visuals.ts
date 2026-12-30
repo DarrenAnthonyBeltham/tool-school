@@ -1,52 +1,53 @@
 export interface CategoryVisualTheme {
-  bannerGradient: string;
+  dotColor: string;
   accentText: string;
   accentBg: string;
+  bannerGradient: string;
   iconKey: 'ai' | 'systems' | 'tools' | 'interview';
   tagline: string;
 }
 
 const DEFAULT_THEME: CategoryVisualTheme = {
-  bannerGradient:
-    'from-indigo-500/15 via-violet-500/10 to-transparent dark:from-indigo-500/20 dark:via-violet-500/10 dark:to-transparent',
-  accentText: 'text-indigo-700 dark:text-indigo-300',
-  accentBg: 'bg-indigo-600/10 dark:bg-indigo-500/20',
+  dotColor: 'bg-[#1d4ed8] dark:bg-[#60a5fa]',
+  accentText: 'text-[#1d4ed8] dark:text-[#93c5fd]',
+  accentBg: 'bg-[#f2efe9] dark:bg-[#24262b]',
+  bannerGradient: 'bg-[#f2efe9]/60 dark:bg-[#101113]/60',
   iconKey: 'systems',
-  tagline: 'Production engineering playbooks & labs'
+  tagline: 'Production engineering playbooks and labs'
 };
 
 const CATEGORY_THEMES: Record<string, CategoryVisualTheme> = {
   'Applied AI Engineering': {
-    bannerGradient:
-      'from-violet-500/16 via-indigo-500/10 to-sky-500/5 dark:from-violet-500/22 dark:via-indigo-500/12 dark:to-sky-500/5',
-    accentText: 'text-violet-700 dark:text-violet-300',
-    accentBg: 'bg-violet-600/10 dark:bg-violet-500/20',
+    dotColor: 'bg-[#1d4ed8] dark:bg-[#60a5fa]',
+    accentText: 'text-[#1d4ed8] dark:text-[#93c5fd]',
+    accentBg: 'bg-[#f2efe9] dark:bg-[#24262b]',
+    bannerGradient: 'bg-[#f2efe9]/60 dark:bg-[#101113]/60',
     iconKey: 'ai',
-    tagline: 'RAG pipelines, evals, embeddings & LLM systems'
+    tagline: 'RAG pipelines, evals, embeddings, and LLM systems'
   },
   'Modern Software Engineering': {
-    bannerGradient:
-      'from-sky-500/16 via-indigo-500/10 to-transparent dark:from-sky-500/22 dark:via-indigo-500/12 dark:to-transparent',
-    accentText: 'text-sky-700 dark:text-sky-300',
-    accentBg: 'bg-sky-600/10 dark:bg-sky-500/20',
+    dotColor: 'bg-[#0369a1] dark:bg-[#38bdf8]',
+    accentText: 'text-[#0369a1] dark:text-[#7dd3fc]',
+    accentBg: 'bg-[#f2efe9] dark:bg-[#24262b]',
+    bannerGradient: 'bg-[#f2efe9]/60 dark:bg-[#101113]/60',
     iconKey: 'systems',
-    tagline: 'Distributed backends, APIs, Postgres & reliability'
+    tagline: 'Distributed backends, APIs, Postgres, and reliability'
   },
   'Developer Tools': {
-    bannerGradient:
-      'from-emerald-500/16 via-teal-500/10 to-transparent dark:from-emerald-500/22 dark:via-teal-500/12 dark:to-transparent',
-    accentText: 'text-emerald-700 dark:text-emerald-300',
-    accentBg: 'bg-emerald-600/10 dark:bg-emerald-500/20',
+    dotColor: 'bg-[#15803d] dark:bg-[#4ade80]',
+    accentText: 'text-[#15803d] dark:text-[#86efac]',
+    accentBg: 'bg-[#f2efe9] dark:bg-[#24262b]',
+    bannerGradient: 'bg-[#f2efe9]/60 dark:bg-[#101113]/60',
     iconKey: 'tools',
-    tagline: 'CLIs, monorepos, containers, CI & automation'
+    tagline: 'CLIs, monorepos, containers, CI, and automation'
   },
   'Technical Interview Prep': {
-    bannerGradient:
-      'from-amber-500/16 via-orange-500/10 to-transparent dark:from-amber-500/22 dark:via-orange-500/12 dark:to-transparent',
-    accentText: 'text-amber-800 dark:text-amber-300',
-    accentBg: 'bg-amber-500/15 dark:bg-amber-500/20',
+    dotColor: 'bg-[#b45309] dark:bg-[#f59e0b]',
+    accentText: 'text-[#92400e] dark:text-[#fcd34d]',
+    accentBg: 'bg-[#f2efe9] dark:bg-[#24262b]',
+    bannerGradient: 'bg-[#f2efe9]/60 dark:bg-[#101113]/60',
     iconKey: 'interview',
-    tagline: 'System design drills, trade-offs & architecture'
+    tagline: 'System design drills, trade-offs, and architecture'
   }
 };
 

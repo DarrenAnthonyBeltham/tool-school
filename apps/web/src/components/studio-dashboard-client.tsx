@@ -145,10 +145,10 @@ export function StudioDashboardClient({
     <div className="flex flex-col gap-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-            Creator Studio
+          <h1 className="font-display text-3xl font-normal tracking-[-0.025em] text-[#1a1917] dark:text-[#eceae4]">
+            Creator studio
           </h1>
-          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-sm text-[#57534e] dark:text-[#a4a096]">
             Author Markdown playbooks, upload PDFs directly to object storage, and monitor RAG indexing.
           </p>
         </div>
@@ -168,91 +168,95 @@ export function StudioDashboardClient({
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={(event) => void handleCreateCourse(event)} className="flex flex-col gap-3.5">
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-medium">Title</label>
-                <Input
-                  required
-                  minLength={5}
-                  value={title}
-                  onChange={(event) => {
-                    const nextTitle = event.target.value;
-                    setTitle(nextTitle);
-                    setSlug(deriveSlug(nextTitle));
-                  }}
-                  placeholder="Distributed Systems with Redis & BullMQ"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-medium">URL Slug</label>
-                <Input
-                  required
-                  value={slug}
-                  onChange={(event) => setSlug(event.target.value)}
-                  className="font-mono text-xs"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-medium">Summary</label>
-                <Textarea
-                  required
-                  minLength={20}
-                  value={summary}
-                  onChange={(event) => setSummary(event.target.value)}
-                  placeholder="Describe the concrete engineering skills covered in this playbook..."
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs font-medium">Category</label>
-                  <Select value={category} onValueChange={setCategory}>
-                    <SelectTrigger aria-label="Course category">
-                      <SelectValue placeholder="Select category" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {COURSE_CATEGORIES.map((item) => (
-                        <SelectItem key={item} value={item}>
-                          {item}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs font-medium">Difficulty</label>
-                  <Select
-                    value={level}
-                    onValueChange={(value) => {
-                      const parsed = courseLevelSchema.safeParse(value);
-                      if (parsed.success) {
-                        setLevel(parsed.data);
-                      }
-                    }}
-                  >
-                    <SelectTrigger aria-label="Course difficulty">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {COURSE_LEVELS.map((item) => (
-                        <SelectItem key={item} value={item}>
-                          {formatCourseLevel(item)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-medium">Price (IDR)</label>
-                <Input
-                  type="number"
-                  min={0}
-                  required
-                  value={priceIdr}
-                  onChange={(event) => setPriceIdr(event.target.value)}
-                  placeholder="Enter price in IDR (0 for free)"
-                  className="font-mono"
-                />
-              </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="studio-course-title" className="text-xs font-medium">Title</label>
+          <Input
+            id="studio-course-title"
+            required
+            minLength={5}
+            value={title}
+            onChange={(event) => {
+              const nextTitle = event.target.value;
+              setTitle(nextTitle);
+              setSlug(deriveSlug(nextTitle));
+            }}
+            placeholder="Distributed Systems with Redis & BullMQ"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="studio-course-slug" className="text-xs font-medium">URL Slug</label>
+          <Input
+            id="studio-course-slug"
+            required
+            value={slug}
+            onChange={(event) => setSlug(event.target.value)}
+            className="font-mono text-xs"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="studio-course-summary" className="text-xs font-medium">Summary</label>
+          <Textarea
+            id="studio-course-summary"
+            required
+            minLength={20}
+            value={summary}
+            onChange={(event) => setSummary(event.target.value)}
+            placeholder="Describe the concrete engineering skills covered in this playbook..."
+          />
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="studio-course-category" className="text-xs font-medium">Category</label>
+            <Select value={category} onValueChange={setCategory}>
+              <SelectTrigger id="studio-course-category" aria-label="Course category">
+                <SelectValue placeholder="Select category" />
+              </SelectTrigger>
+              <SelectContent>
+                {COURSE_CATEGORIES.map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {item}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="studio-course-level" className="text-xs font-medium">Difficulty</label>
+            <Select
+              value={level}
+              onValueChange={(value) => {
+                const parsed = courseLevelSchema.safeParse(value);
+                if (parsed.success) {
+                  setLevel(parsed.data);
+                }
+              }}
+            >
+              <SelectTrigger id="studio-course-level" aria-label="Course difficulty">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {COURSE_LEVELS.map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {formatCourseLevel(item)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="studio-course-price" className="text-xs font-medium">Price (IDR)</label>
+          <Input
+            id="studio-course-price"
+            type="number"
+            min={0}
+            required
+            value={priceIdr}
+            onChange={(event) => setPriceIdr(event.target.value)}
+            placeholder="Enter price in IDR (0 for free)"
+            className="font-mono"
+          />
+        </div>
 
               {errorMessage && (
                 <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
@@ -313,13 +317,13 @@ export function StudioDashboardClient({
       </section>
 
       {analytics.qualityScorecard && (
-        <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+        <section className="rounded-xl border border-black/10 bg-[#fdfcf9] p-5 dark:border-white/10 dark:bg-[#1b1d20]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
-                Creator Quality Scorecard
+              <h2 className="text-sm font-semibold text-[#1a1917] dark:text-[#eceae4]">
+                Creator quality scorecard
               </h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="text-xs text-[#6f6a63] dark:text-[#848078]">
                 Hands-on lab verification turnaround (48h SLA target) and review pass rate.
               </p>
             </div>
@@ -329,32 +333,32 @@ export function StudioDashboardClient({
               </Badge>
             )}
           </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-4">
-            <div className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950">
-              <p className="text-[11px] uppercase tracking-wider text-zinc-500">Lab Pass Rate</p>
-              <p className="mt-1 font-mono text-lg font-bold text-zinc-900 dark:text-zinc-50">
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-lg bg-[#f2efe9] p-3 dark:bg-[#101113]">
+              <p className="text-xs text-[#6f6a63] dark:text-[#848078]">Lab pass rate</p>
+              <p className="mt-1 font-mono text-lg font-semibold text-[#1a1917] tabular-nums dark:text-[#eceae4]">
                 {analytics.qualityScorecard.passRatePercent !== null
                   ? `${analytics.qualityScorecard.passRatePercent}%`
                   : '—'}
               </p>
             </div>
-            <div className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950">
-              <p className="text-[11px] uppercase tracking-wider text-zinc-500">Avg Review Latency</p>
-              <p className="mt-1 font-mono text-lg font-bold text-zinc-900 dark:text-zinc-50">
+            <div className="rounded-lg bg-[#f2efe9] p-3 dark:bg-[#101113]">
+              <p className="text-xs text-[#6f6a63] dark:text-[#848078]">Avg review latency</p>
+              <p className="mt-1 font-mono text-lg font-semibold text-[#1a1917] tabular-nums dark:text-[#eceae4]">
                 {analytics.qualityScorecard.avgReviewLatencyHours !== null
                   ? `${analytics.qualityScorecard.avgReviewLatencyHours}h`
                   : '—'}
               </p>
             </div>
-            <div className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950">
-              <p className="text-[11px] uppercase tracking-wider text-zinc-500">Pending Review</p>
-              <p className="mt-1 font-mono text-lg font-bold text-amber-600 dark:text-amber-400">
+            <div className="rounded-lg bg-[#f2efe9] p-3 dark:bg-[#101113]">
+              <p className="text-xs text-[#6f6a63] dark:text-[#848078]">Pending review</p>
+              <p className="mt-1 font-mono text-lg font-semibold text-amber-700 tabular-nums dark:text-amber-400">
                 {analytics.qualityScorecard.pendingReviewCount}
               </p>
             </div>
-            <div className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950">
-              <p className="text-[11px] uppercase tracking-wider text-zinc-500">Total Reviewed</p>
-              <p className="mt-1 font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400">
+            <div className="rounded-lg bg-[#f2efe9] p-3 dark:bg-[#101113]">
+              <p className="text-xs text-[#6f6a63] dark:text-[#848078]">Total reviewed</p>
+              <p className="mt-1 font-mono text-lg font-semibold text-[#15803d] tabular-nums dark:text-[#4ade80]">
                 {analytics.qualityScorecard.totalReviewedSubmissions}
               </p>
             </div>
@@ -523,54 +527,54 @@ export function StudioDashboardClient({
       </section>
 
       <section className="space-y-3">
-        <h2 className="flex items-center gap-2 text-base font-semibold text-zinc-900 dark:text-zinc-50">
-          <Wallet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-          Creator Payout Ledger ({payouts.length})
+        <h2 className="flex items-center gap-2 text-base font-semibold text-[#1a1917] dark:text-[#eceae4]">
+          <Wallet className="h-4 w-4 text-[#15803d] dark:text-[#4ade80]" strokeWidth={1.5} />
+          Creator payout ledger ({payouts.length})
         </h2>
         <Card className="overflow-hidden">
           {payouts.length === 0 ? (
-            <div className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
+            <div className="p-6 text-center text-sm text-[#57534e] dark:text-[#a4a096]">
               Settled course sales and creator revenue share entries will appear here.
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase tracking-wider text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-400">
+              <table className="w-full text-left text-sm tabular-nums">
+                <thead className="border-b border-black/10 bg-[#f2efe9] text-xs font-medium text-[#6f6a63] dark:border-white/10 dark:bg-[#101113] dark:text-[#848078]">
                   <tr>
                     <th className="px-4 py-3 font-medium">Course</th>
-                    <th className="px-4 py-3 font-medium">Gross</th>
-                    <th className="px-4 py-3 font-medium">Platform Fee</th>
-                    <th className="px-4 py-3 font-medium">Creator Net</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 text-right font-medium">Date</th>
+                    <th className="whitespace-nowrap px-4 py-3 font-medium">Gross</th>
+                    <th className="whitespace-nowrap px-4 py-3 font-medium">Platform fee</th>
+                    <th className="whitespace-nowrap px-4 py-3 font-medium">Creator net</th>
+                    <th className="whitespace-nowrap px-4 py-3 font-medium">Status</th>
+                    <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Date</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                <tbody className="divide-y divide-black/10 dark:divide-white/10">
                   {payouts.map((row) => (
                     <tr key={row.id}>
-                      <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
-                        {row.courseTitle ?? 'Course Sale'}
+                      <td className="px-4 py-3 font-medium text-[#1a1917] dark:text-[#eceae4]">
+                        {row.courseTitle ?? 'Course sale'}
                         {row.promoCode && (
-                          <span className="ml-2 font-mono text-[11px] text-indigo-600 dark:text-indigo-400">
+                          <span className="ml-2 font-mono text-xs text-[#1d4ed8] dark:text-[#60a5fa]">
                             ({row.promoCode})
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-zinc-600 dark:text-zinc-300">
+                      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-[#57534e] dark:text-[#a4a096]">
                         {formatIdr(row.grossIdr)}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-zinc-500">
+                      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-[#6f6a63] dark:text-[#848078]">
                         -{formatIdr(row.platformFeeIdr)}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-semibold text-[#15803d] dark:text-[#4ade80]">
                         {formatIdr(row.netIdr)}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="whitespace-nowrap px-4 py-3">
                         <Badge variant={row.orderStatus === 'PAID' ? 'success' : 'neutral'}>
                           {row.orderStatus}
                         </Badge>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono text-xs text-zinc-500">
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs text-[#6f6a63] dark:text-[#848078]">
                         {formatDate(row.createdAt)}
                       </td>
                     </tr>

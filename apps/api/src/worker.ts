@@ -12,12 +12,14 @@ import {
   startWorkerHeartbeat
 } from './lib/queue';
 import { createRagWorker } from './lib/rag-worker';
+import { createLabGradeWorker } from './lib/lab-grade-worker';
 import { redis } from './lib/redis';
 import { captureApiException, flushApiSentry, initApiSentry } from './lib/sentry';
 
 initApiSentry('tool-school-worker');
 
 const ragWorker = createRagWorker();
+const labGradeWorker = createLabGradeWorker();
 const chatPostprocessWorker = createChatPostprocessWorker();
 const notificationWorker = createNotificationWorker();
 const progressNudgeWorker = createProgressNudgeWorker();
@@ -49,6 +51,7 @@ async function shutdown(signal: string): Promise<void> {
   stopHeartbeat();
   await Promise.allSettled([
     ragWorker.close(),
+    labGradeWorker.close(),
     chatPostprocessWorker.close(),
     notificationWorker.close(),
     progressNudgeWorker.close(),

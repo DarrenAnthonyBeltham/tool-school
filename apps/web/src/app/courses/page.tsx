@@ -1,7 +1,5 @@
 import { COURSE_CATEGORIES, courseSortSchema, type CourseSortOption } from '@tool-school/shared';
-import { BookOpen } from 'lucide-react';
 import { CourseCatalogClient } from '@/components/course-catalog-client';
-import { AmbientAurora } from '@/components/motion-primitives';
 import { apiPublicServerFetch } from '@/lib/api-server';
 import type { PublicCourseSummary } from '@/lib/api-types';
 
@@ -76,27 +74,19 @@ export default async function CoursesCatalogPage({
 
   return (
     <div className="flex flex-col">
-      <section className="relative overflow-hidden border-b border-zinc-200/80 bg-hero-atmosphere dark:border-zinc-800/80">
-        <AmbientAurora variant="compact" />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-grid-subtle [mask-image:linear-gradient(to_bottom,white,transparent_95%)]"
-        />
-        <div className="relative mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-12">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div className="animate-hero-enter max-w-2xl space-y-2">
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200/80 bg-white/80 px-3 py-1 font-mono text-[11px] font-medium text-indigo-700 shadow-2xs dark:border-indigo-500/30 dark:bg-zinc-900/80 dark:text-indigo-300">
-                <BookOpen className="h-3.5 w-3.5" />
-                {pagination.total} Engineering {pagination.total === 1 ? 'Playbook' : 'Playbooks'}
-              </div>
-              <h1 className="text-3xl font-extrabold tracking-tight text-zinc-900 sm:text-4xl dark:text-zinc-50">
-                Course Catalog
-              </h1>
-              <p className="text-sm leading-relaxed text-zinc-600 sm:text-base dark:text-zinc-400">
-                Production engineering playbooks grounded in runnable architectures, creator-reviewed
-                labs, and cited AI tutoring.
-              </p>
-            </div>
+      <section className="border-b border-black/10 bg-[#f8f6f1] dark:border-white/10 dark:bg-[#151618]">
+        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-12">
+          <div className="animate-hero-enter max-w-2xl space-y-2.5">
+            <p className="font-mono text-xs text-[#6f6a63] tabular-nums dark:text-[#848078]">
+              {pagination.total} engineering {pagination.total === 1 ? 'playbook' : 'playbooks'}
+            </p>
+            <h1 className="font-display text-3xl font-normal tracking-[-0.025em] text-[#1a1917] sm:text-4xl dark:text-[#eceae4]">
+              Playbook catalog
+            </h1>
+            <p className="text-sm leading-relaxed text-[#57534e] sm:text-base dark:text-[#a4a096]">
+              Structured technical manuals with runnable architectures, human-reviewed code labs,
+              and chapter-cited tutoring.
+            </p>
           </div>
         </div>
       </section>

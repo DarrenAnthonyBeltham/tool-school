@@ -3,64 +3,64 @@ import Link from 'next/link';
 
 export function SiteFooter() {
   return (
-    <footer className="cv-auto-section mt-auto border-t border-zinc-200/80 bg-white dark:border-zinc-800/80 dark:bg-zinc-950">
+    <footer className="cv-auto-section mt-auto border-t border-black/10 bg-[#f2efe9] dark:border-white/10 dark:bg-[#101113]">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-3 lg:col-span-2">
             <Link
               href="/"
-              className="inline-flex items-center gap-2.5 text-sm font-semibold text-zinc-900 dark:text-zinc-50"
+              className="inline-flex items-center gap-2.5 text-[#1a1917] dark:text-[#eceae4]"
             >
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xs">
-                <Terminal className="h-3.5 w-3.5" />
+              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#1a1917] text-[#f8f6f1] dark:bg-[#eceae4] dark:text-[#151618]">
+                <Terminal className="h-4 w-4" strokeWidth={1.5} />
               </span>
-              <span className="text-[15px] font-bold tracking-tight">Tool School</span>
+              <span className="text-base font-medium tracking-[-0.01em]">Tool School</span>
             </Link>
-            <p className="max-w-sm text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-              Project-based engineering playbooks with hands-on deliverable labs, human creator
-              review, verifiable PDF credentials, and course-scoped AI tutoring.
+            <p className="max-w-sm text-sm leading-relaxed text-[#57534e] dark:text-[#a4a096]">
+              Project-based engineering playbooks with chapter-cited tutoring, human-reviewed code
+              labs, and verifiable credentials.
             </p>
-            <p className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
+            <p className="font-mono text-xs text-[#6f6a63] dark:text-[#848078]">
               PT Tool School Edukasi Teknologi
             </p>
           </div>
 
           <div className="space-y-3">
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+            <p className="text-xs font-medium text-[#6f6a63] dark:text-[#848078]">
               Platform
             </p>
-            <nav aria-label="Platform links" className="flex flex-col gap-2 text-xs text-zinc-600 dark:text-zinc-400">
-              <Link href="/courses" className="w-fit transition-colors hover:text-indigo-600 dark:hover:text-indigo-400">
-                Course Catalog
+            <nav aria-label="Platform links" className="flex flex-col gap-2 text-sm text-[#57534e] dark:text-[#a4a096]">
+              <Link href="/courses" className="w-fit transition-colors hover:text-[#1a1917] dark:hover:text-[#eceae4]">
+                Playbook catalog
               </Link>
-              <Link href="/showcase" className="w-fit transition-colors hover:text-indigo-600 dark:hover:text-indigo-400">
-                Student Lab Showcase
+              <Link href="/showcase" className="w-fit transition-colors hover:text-[#1a1917] dark:hover:text-[#eceae4]">
+                Student lab showcase
               </Link>
-              <Link href="/pricing" className="w-fit transition-colors hover:text-indigo-600 dark:hover:text-indigo-400">
-                AI Tutor Plans
+              <Link href="/pricing" className="w-fit transition-colors hover:text-[#1a1917] dark:hover:text-[#eceae4]">
+                Plans and pricing
               </Link>
-              <Link href="/studio" className="w-fit transition-colors hover:text-indigo-600 dark:hover:text-indigo-400">
-                Creator Studio (90% Share)
+              <Link href="/studio" className="w-fit transition-colors hover:text-[#1a1917] dark:hover:text-[#eceae4]">
+                Creator studio (90% share)
               </Link>
             </nav>
           </div>
 
           <div className="space-y-3">
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
-              Company &amp; Legal
+            <p className="text-xs font-medium text-[#6f6a63] dark:text-[#848078]">
+              Company and legal
             </p>
-            <nav aria-label="Legal links" className="flex flex-col gap-2 text-xs text-zinc-600 dark:text-zinc-400">
-              <Link href="/contact" className="w-fit transition-colors hover:text-indigo-600 dark:hover:text-indigo-400">
-                Contact &amp; Partnerships
+            <nav aria-label="Legal links" className="flex flex-col gap-2 text-sm text-[#57534e] dark:text-[#a4a096]">
+              <Link href="/contact" className="w-fit transition-colors hover:text-[#1a1917] dark:hover:text-[#eceae4]">
+                Contact and partnerships
               </Link>
-              <Link href="/privacy" className="w-fit transition-colors hover:text-indigo-600 dark:hover:text-indigo-400">
-                Privacy Policy
+              <Link href="/privacy" className="w-fit transition-colors hover:text-[#1a1917] dark:hover:text-[#eceae4]">
+                Privacy policy
               </Link>
-              <Link href="/terms" className="w-fit transition-colors hover:text-indigo-600 dark:hover:text-indigo-400">
-                Terms of Service
+              <Link href="/terms" className="w-fit transition-colors hover:text-[#1a1917] dark:hover:text-[#eceae4]">
+                Terms of service
               </Link>
-              <Link href="/refund" className="w-fit transition-colors hover:text-indigo-600 dark:hover:text-indigo-400">
-                Refund Policy
+              <Link href="/refund" className="w-fit transition-colors hover:text-[#1a1917] dark:hover:text-[#eceae4]">
+                Refund policy
               </Link>
             </nav>
           </div>

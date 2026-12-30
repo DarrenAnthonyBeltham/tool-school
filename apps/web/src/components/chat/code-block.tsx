@@ -105,23 +105,23 @@ export const CodeBlock = memo(function CodeBlock({
   }
 
   return (
-    <div className="my-2 overflow-hidden rounded-lg border border-zinc-800 bg-[#0d1117]">
-      <div className="flex items-center justify-between border-b border-zinc-800/80 bg-zinc-900/90 px-3 py-1.5">
-        <span className="font-mono text-[10px] lowercase text-zinc-400">{label}</span>
+    <div className="my-2 overflow-hidden rounded-lg border border-black/15 bg-[#101113] dark:border-white/10">
+      <div className="flex items-center justify-between border-b border-white/10 bg-[#1b1d20] px-3 py-1.5">
+        <span className="font-mono text-xs lowercase text-[#a4a096]">{label}</span>
         <button
           type="button"
           onClick={() => void handleCopy()}
           aria-label="Copy code"
-          className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+          className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs text-[#a4a096] transition-colors hover:bg-[#24262b] hover:text-[#eceae4]"
         >
           {copied ? (
             <>
-              <Check className="h-3 w-3 text-emerald-400" />
+              <Check className="h-3.5 w-3.5 text-emerald-400" strokeWidth={1.5} />
               Copied
             </>
           ) : (
             <>
-              <Copy className="h-3 w-3" />
+              <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
               Copy
             </>
           )}
@@ -129,11 +129,11 @@ export const CodeBlock = memo(function CodeBlock({
       </div>
       {highlightedHtml ? (
         <div
-          className="code-scroll overflow-x-auto p-3 font-mono text-[11px] leading-relaxed [&_pre]:m-0 [&_pre]:bg-transparent [&_pre]:p-0 [&_code]:font-mono"
+          className="code-scroll overflow-x-auto p-3 font-mono text-xs leading-relaxed [&_pre]:m-0 [&_pre]:bg-transparent [&_pre]:p-0 [&_code]:font-mono"
           dangerouslySetInnerHTML={{ __html: highlightedHtml }}
         />
       ) : (
-        <pre className="code-scroll overflow-x-auto p-3 font-mono text-[11px] leading-relaxed text-zinc-100">
+        <pre className="code-scroll overflow-x-auto p-3 font-mono text-xs leading-relaxed text-[#eceae4]">
           <code>{code}</code>
         </pre>
       )}

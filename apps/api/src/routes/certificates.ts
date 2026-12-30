@@ -22,6 +22,7 @@ import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
 import { enqueueLifecycleNotification } from '../lib/notifications';
 import { enforceFixedWindowRateLimit, extractClientIp } from '../lib/rate-limit';
+import { signCertificateProof } from '../lib/signed-tokens';
 import { parseJsonBody, parseUuidParam } from '../lib/validation';
 import { getAuthenticatedUser, requireAuth } from '../middleware/auth';
 import type { AppBindings } from '../types';
@@ -449,9 +450,16 @@ certificateRoutes.get('/:code', async (c) => {
   }
 
   const { userId: _hiddenUserId, ...publicCertificate } = record;
+  const proof = signCertificateProof({
+    certificateCode: record.certificateCode,
+    recipientName: record.recipientName,
+    courseTitle: record.courseTitle,
+    issuedAtIso: record.issuedAt.toISOString()
+  });
   return c.json({
     verified: true,
-    certificate: publicCertificate
+    certificate: publicCertificate,
+    proof
   });
 });
 

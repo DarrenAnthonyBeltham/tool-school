@@ -230,7 +230,7 @@ studioAnalyticsRoutes.get('/payouts', async (c) => {
 studioAnalyticsRoutes.get('/payout-requests', async (c) => {
   const user = getAuthenticatedUser(c);
 
-  const [ledgerRows, requestRows] = await Promise.all([
+  const [ledgerRows, committedRows, requestRows] = await Promise.all([
     db
       .select({
         totalNetIdr: sql<number>`coalesce(sum(${creatorPayoutLedger.netIdr}), 0)::int`
@@ -238,6 +238,17 @@ studioAnalyticsRoutes.get('/payout-requests', async (c) => {
       .from(creatorPayoutLedger)
       .innerJoin(orders, eq(creatorPayoutLedger.orderId, orders.id))
       .where(and(eq(creatorPayoutLedger.creatorId, user.id), eq(orders.status, 'PAID'))),
+    db
+      .select({
+        totalCommittedIdr: sql<number>`coalesce(sum(${creatorPayoutRequests.amountIdr}), 0)::int`
+      })
+      .from(creatorPayoutRequests)
+      .where(
+        and(
+          eq(creatorPayoutRequests.creatorId, user.id),
+          inArray(creatorPayoutRequests.status, ['PENDING', 'APPROVED', 'PAID'])
+        )
+      ),
     db
       .select()
       .from(creatorPayoutRequests)
@@ -247,9 +258,7 @@ studioAnalyticsRoutes.get('/payout-requests', async (c) => {
   ]);
 
   const totalEarnedIdr = ledgerRows[0]?.totalNetIdr ?? 0;
-  const reservedOrPaidIdr = requestRows
-    .filter((req) => req.status !== 'REJECTED')
-    .reduce((sum, req) => sum + req.amountIdr, 0);
+  const reservedOrPaidIdr = committedRows[0]?.totalCommittedIdr ?? 0;
   const availableBalanceIdr = Math.max(0, totalEarnedIdr - reservedOrPaidIdr);
 
   return c.json({

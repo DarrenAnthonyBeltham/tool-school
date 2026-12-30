@@ -13,6 +13,7 @@ import { env } from '../../env';
 import { db } from '../../lib/db';
 import { runGithubLabPrecheck } from '../../lib/lab-precheck';
 import { enqueueLifecycleNotification } from '../../lib/notifications';
+import { enforceFixedWindowRateLimit } from '../../lib/rate-limit';
 import { enqueueChapterIndexJob } from '../../lib/queue';
 import { triggerWebRevalidation } from '../../lib/revalidate';
 import { parseJsonBody, parseQueryParams, parseUuidParam } from '../../lib/validation';
@@ -449,6 +450,12 @@ studioLabRoutes.patch('/courses/:courseRef/lab-submissions/:submissionId', async
 
 studioLabRoutes.post('/courses/:courseRef/lab-submissions/:submissionId/precheck', async (c) => {
   const user = getAuthenticatedUser(c);
+  await enforceFixedWindowRateLimit({
+    key: `ts:studio:lab-precheck:rl:${user.id}`,
+    limit: 15,
+    windowSeconds: 60,
+    message: 'Too many manual GitHub pre-check requests. Please wait a minute.'
+  });
   const course = await loadOwnedCourse(c.req.param('courseRef'), user);
   const submissionId = parseUuidParam(c.req.param('submissionId'), 'submissionId');
 

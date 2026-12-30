@@ -45,7 +45,7 @@ if (env.EMBED_WORKER) {
   });
 } else if (env.NODE_ENV === 'production') {
   void (async () => {
-    const maxAttempts = env.REQUIRE_WORKER_HEARTBEAT ? 5 : 1;
+    const maxAttempts = env.REQUIRE_WORKER_HEARTBEAT ? 10 : 1;
     let alive = false;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       alive = await checkWorkerHeartbeat();

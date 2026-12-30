@@ -22,9 +22,9 @@ import {
   BookOpen,
   CreditCard,
   Download,
+  Layers,
   RefreshCw,
   SlidersHorizontal,
-  Sparkles,
   Tag,
   X
 } from 'lucide-react';
@@ -257,10 +257,10 @@ export function BillingPortalClient({
       )}
 
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-          Billing & Customer Portal
+        <h1 className="font-display text-3xl font-normal tracking-[-0.025em] text-[#1a1917] dark:text-[#eceae4]">
+          Billing &amp; customer portal
         </h1>
-        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+        <p className="mt-1 text-sm text-[#57534e] dark:text-[#a4a096]">
           Manage your enrolled playbooks, Tool School AI plan, monthly AI quota, and PDF invoices.
         </p>
       </div>
@@ -272,7 +272,7 @@ export function BillingPortalClient({
       )}
 
       {sandboxOrderId && !checkoutNotice && (
-        <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">
+        <div className="rounded-xl border border-[#1d4ed8]/25 bg-[#1d4ed8]/[0.06] px-4 py-3 text-xs text-[#1d4ed8] dark:border-[#60a5fa]/30 dark:bg-[#60a5fa]/10 dark:text-[#93c5fd]">
           Sandbox order <span className="font-mono font-medium">{sandboxOrderId}</span> is awaiting signed webhook confirmation.
         </div>
       )}
@@ -284,27 +284,27 @@ export function BillingPortalClient({
       )}
 
       {checkoutCourse && !checkoutCourse.isEnrolled && (
-        <Card className="border-indigo-200 bg-indigo-50/40 dark:border-indigo-500/30 dark:bg-indigo-500/5">
+        <Card className="border-[#1d4ed8]/30 bg-[#1d4ed8]/[0.03] dark:border-[#60a5fa]/30 dark:bg-[#60a5fa]/[0.05]">
           <CardHeader>
-            <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:flex-wrap sm:items-center">
               <div>
-                <Badge variant="accent">Ready for Checkout</Badge>
+                <Badge variant="accent">Ready for checkout</Badge>
                 <CardTitle className="mt-2 text-lg">
                   {checkoutCourse.course.title}
                 </CardTitle>
                 <CardDescription className="mt-1">
-                  One-time lifetime access · {checkoutCourse.syllabus.length} chapters · Course-scoped AI Tutor included
+                  One-time lifetime access · {checkoutCourse.syllabus.length} chapters · Course-scoped AI tutor included
                 </CardDescription>
               </div>
-              <div className="flex flex-col items-end gap-3">
-                <div className="flex items-center gap-4">
-                  <div className="text-right">
+              <div className="flex w-full flex-col items-start gap-3 sm:w-auto sm:items-end">
+                <div className="flex w-full flex-wrap items-center justify-between gap-3 sm:w-auto sm:justify-end">
+                  <div className="text-left sm:text-right">
                     {appliedPromo && (
-                      <p className="font-mono text-xs text-zinc-400 line-through">
+                      <p className="font-mono text-xs text-[#6f6a63] line-through tabular-nums dark:text-[#848078]">
                         {formatIdr(checkoutCourse.course.priceIdr)}
                       </p>
                     )}
-                    <span className="font-mono text-xl font-bold text-zinc-900 dark:text-zinc-50">
+                    <span className="font-mono text-xl font-semibold text-[#1a1917] tabular-nums dark:text-[#eceae4]">
                       {formatIdr(appliedPromo ? appliedPromo.finalAmountIdr : checkoutCourse.course.priceIdr)}
                     </span>
                   </div>
@@ -318,18 +318,19 @@ export function BillingPortalClient({
                       })
                     }
                   >
-                    <CreditCard className="h-4 w-4" />
-                    {isCheckingOut ? 'Creating Order...' : 'Proceed to Checkout'}
+                    <CreditCard className="h-4 w-4" strokeWidth={1.5} />
+                    {isCheckingOut ? 'Creating order...' : 'Proceed to checkout'}
                   </Button>
                 </div>
 
                 {checkoutCourse.course.priceIdr > 0 && (
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                     <Input
+                      aria-label="Promo code"
                       value={promoInput}
                       onChange={(event) => setPromoInput(event.target.value.toUpperCase())}
                       placeholder="Promo code"
-                      className="h-8 w-36 font-mono text-xs uppercase"
+                      className="h-8 w-full flex-1 font-mono text-xs uppercase sm:w-36 sm:flex-none"
                     />
                     <Button
                       type="button"
@@ -338,7 +339,7 @@ export function BillingPortalClient({
                       disabled={promoLoading || promoInput.trim().length < 3}
                       onClick={() => void handleValidatePromo()}
                     >
-                      <Tag className="h-3.5 w-3.5" />
+                      <Tag className="h-3.5 w-3.5" strokeWidth={1.5} />
                       {promoLoading ? 'Checking...' : 'Apply'}
                     </Button>
                     {appliedPromo && (
@@ -353,7 +354,7 @@ export function BillingPortalClient({
                           }}
                           className="ml-1 cursor-pointer"
                         >
-                          <X className="h-3 w-3" />
+                          <X className="h-3 w-3" strokeWidth={1.5} />
                         </button>
                       </Badge>
                     )}
@@ -370,7 +371,7 @@ export function BillingPortalClient({
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <Layers className="h-4 w-4 text-[#1d4ed8] dark:text-[#60a5fa]" strokeWidth={1.5} />
                 Tool School AI · {activePlan.name}
               </CardTitle>
               <Badge variant={activeTier === 'FREE' ? 'neutral' : 'success'}>
@@ -379,18 +380,18 @@ export function BillingPortalClient({
             </div>
             <CardDescription>{activePlan.tagline}</CardDescription>
           </CardHeader>
-          <CardContent className="flex items-center justify-between gap-4">
+          <CardContent className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <p className="font-mono text-lg font-semibold text-zinc-900 dark:text-zinc-50">
+              <p className="font-mono text-lg font-semibold text-[#1a1917] tabular-nums dark:text-[#eceae4]">
                 {activePrice === 0 ? 'Free' : formatIdr(activePrice)}
                 {activePrice > 0 && (
-                  <span className="font-sans text-xs font-normal text-zinc-500">
+                  <span className="font-sans text-xs font-normal text-[#6f6a63] dark:text-[#848078]">
                     {activeCycle === 'ANNUAL' ? ' / year' : ' / month'}
                   </span>
                 )}
               </p>
               {activeTier !== 'FREE' && overview.subscription.planExpiresAt && (
-                <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                <p className="mt-1 text-xs text-[#6f6a63] tabular-nums dark:text-[#848078]">
                   Expires{' '}
                   {new Intl.DateTimeFormat('en-US', {
                     month: 'short',
@@ -407,8 +408,8 @@ export function BillingPortalClient({
               variant={activeTier === 'FREE' ? 'primary' : 'outline'}
               onClick={() => setManagePlanOpen(true)}
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              {activeTier === 'FREE' ? 'Upgrade Plan' : 'Manage Plan'}
+              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.5} />
+              {activeTier === 'FREE' ? 'Upgrade plan' : 'Manage plan'}
             </Button>
           </CardContent>
         </Card>
@@ -416,8 +417,8 @@ export function BillingPortalClient({
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between">
-              <CardTitle>Monthly AI Quota</CardTitle>
-              <span className="font-mono text-xs text-zinc-500">
+              <CardTitle>Monthly AI quota</CardTitle>
+              <span className="font-mono text-xs text-[#6f6a63] tabular-nums dark:text-[#848078]">
                 Resets {resetDateFormatted}
               </span>
             </div>
@@ -426,11 +427,11 @@ export function BillingPortalClient({
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-mono font-medium text-zinc-900 dark:text-zinc-100">
+            <div className="flex items-center justify-between text-xs tabular-nums">
+              <span className="font-mono font-medium text-[#1a1917] dark:text-[#eceae4]">
                 {overview.quota.messagesUsed} / {overview.quota.monthlyMessageLimit} messages
               </span>
-              <span className="font-mono text-zinc-500">
+              <span className="font-mono text-[#6f6a63] dark:text-[#848078]">
                 {overview.quota.totalTokensUsed.toLocaleString()} tokens
               </span>
             </div>
@@ -493,58 +494,58 @@ export function BillingPortalClient({
       </section>
 
       <section>
-        <h2 className="mb-3 text-base font-semibold text-zinc-900 dark:text-zinc-50">
-          Transaction History & Invoices
+        <h2 className="mb-3 text-base font-semibold text-[#1a1917] dark:text-[#eceae4]">
+          Transaction history &amp; invoices
         </h2>
         <Card className="overflow-hidden">
           {overview.orders.length === 0 ? (
-            <div className="p-8 text-center text-sm text-zinc-500 dark:text-zinc-400">
+            <div className="p-8 text-center text-sm text-[#57534e] dark:text-[#a4a096]">
               No transactions recorded yet.
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase tracking-wider text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-400">
+              <table className="w-full text-left text-sm tabular-nums">
+                <thead className="border-b border-black/10 bg-[#f2efe9] text-xs font-medium text-[#6f6a63] dark:border-white/10 dark:bg-[#101113] dark:text-[#848078]">
                   <tr>
                     <th className="px-4 py-3 font-medium">Item</th>
-                    <th className="px-4 py-3 font-medium">Provider</th>
-                    <th className="px-4 py-3 font-medium">Amount</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 font-medium">Date</th>
-                    <th className="px-4 py-3 text-right font-medium">Invoice</th>
+                    <th className="whitespace-nowrap px-4 py-3 font-medium">Provider</th>
+                    <th className="whitespace-nowrap px-4 py-3 font-medium">Amount</th>
+                    <th className="whitespace-nowrap px-4 py-3 font-medium">Status</th>
+                    <th className="whitespace-nowrap px-4 py-3 font-medium">Date</th>
+                    <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Invoice</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                <tbody className="divide-y divide-black/10 dark:divide-white/10">
                   {overview.orders.map((order) => (
                     <tr key={order.id}>
-                      <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
+                      <td className="px-4 py-3 font-medium text-[#1a1917] dark:text-[#eceae4]">
                         {order.orderType === 'COURSE_PURCHASE'
-                          ? (order.courseTitle ?? 'Course Purchase')
+                          ? (order.courseTitle ?? 'Course purchase')
                           : formatSubscriptionOrderLabel(
                               order.orderType,
                               order.targetPlanTier,
                               order.billingCycle
                             )}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-zinc-500">
+                      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-[#6f6a63] dark:text-[#848078]">
                         {order.provider}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-medium text-[#1a1917] dark:text-[#eceae4]">
                         {formatIdr(order.amountIdr)}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="whitespace-nowrap px-4 py-3">
                         <Badge variant={getOrderStatusVariant(order.status)}>
                           {order.status}
                         </Badge>
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-zinc-500">
+                      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-[#6f6a63] dark:text-[#848078]">
                         {new Intl.DateTimeFormat('en-US', {
                           month: 'short',
                           day: 'numeric',
                           year: 'numeric'
                         }).format(new Date(order.paidAt ?? order.createdAt))}
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="whitespace-nowrap px-4 py-3 text-right">
                         {order.status === 'PAID' ? (
                           <Button variant="outline" size="sm" asChild>
                             <a
@@ -552,7 +553,7 @@ export function BillingPortalClient({
                               target="_blank"
                               rel="noreferrer"
                             >
-                              <Download className="h-3.5 w-3.5" />
+                              <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
                               PDF
                             </a>
                           </Button>
@@ -565,7 +566,7 @@ export function BillingPortalClient({
                               disabled={busyOrderId === order.id}
                               onClick={() => void handleRetryPendingOrder(order.id)}
                             >
-                              <RefreshCw className="h-3 w-3" />
+                              <RefreshCw className="h-3 w-3" strokeWidth={1.5} />
                               Resume
                             </Button>
                             <Button
@@ -579,7 +580,7 @@ export function BillingPortalClient({
                             </Button>
                           </div>
                         ) : (
-                          <span className="text-xs text-zinc-400">—</span>
+                          <span className="text-xs text-[#6f6a63] dark:text-[#848078]">—</span>
                         )}
                       </td>
                     </tr>

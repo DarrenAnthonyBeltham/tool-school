@@ -17,6 +17,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-toolschool}
     volumes:
       - postgres_prod_data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-toolschool} -d ${POSTGRES_DB:-toolschool}"]
       interval: 10s
@@ -56,23 +57,39 @@ services:
       timeout: 5s
       retries: 5
 
+  minio-init:
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 ${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID is required} ${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY is required} &&
+      mc mb --ignore-existing local/${S3_BUCKET:-tool-school-assets} &&
+      exit 0
+      "
+
   api:
     build:
       context: .
       dockerfile: docker/api.Dockerfile
     restart: unless-stopped
     logging: *default-logging
-    mem_limit: 768m
+    mem_limit: 1g
     pids_limit: 256
     env_file:
       - .env
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=640
       API_PORT: 4000
       REQUIRE_WORKER_HEARTBEAT: ${REQUIRE_WORKER_HEARTBEAT:-true}
       DATABASE_URL: postgresql://${POSTGRES_USER:-toolschool}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-toolschool}
       REDIS_URL: redis://redis:6379
+      INTERNAL_WEB_URL: http://web:3000
       S3_ENDPOINT: http://minio:9000
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -80,10 +97,13 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:4000/health/ready || exit 1"]
       interval: 15s
       timeout: 5s
+      start_period: 30s
       retries: 5
 
   worker:
@@ -92,15 +112,17 @@ services:
       dockerfile: docker/api.Dockerfile
     restart: unless-stopped
     logging: *default-logging
-    mem_limit: 768m
+    mem_limit: 1g
     pids_limit: 256
     command: ["pnpm", "--filter", "@tool-school/api", "worker:start"]
     env_file:
       - .env
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=640
       DATABASE_URL: postgresql://${POSTGRES_USER:-toolschool}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-toolschool}
       REDIS_URL: redis://redis:6379
+      INTERNAL_WEB_URL: http://web:3000
       S3_ENDPOINT: http://minio:9000
     depends_on:
       postgres:
@@ -127,14 +149,16 @@ services:
         NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost}
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost}
         NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
+        NEXT_PUBLIC_S3_ORIGIN: ${NEXT_PUBLIC_S3_ORIGIN:-}
     restart: unless-stopped
     logging: *default-logging
-    mem_limit: 768m
+    mem_limit: 1g
     pids_limit: 256
     env_file:
       - .env
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=640
       INTERNAL_API_URL: http://api:4000
     depends_on:
       api:

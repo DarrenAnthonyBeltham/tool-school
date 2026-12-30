@@ -16,7 +16,6 @@ import {
   ArrowRight,
   RotateCcw,
   Search,
-  Sparkles,
   X
 } from 'lucide-react';
 import Link from 'next/link';
@@ -155,41 +154,34 @@ export function CourseCatalogClient({
   return (
     <div className="space-y-7">
       {freeLeadMagnet && (
-        <div className="shimmer-overlay relative overflow-hidden rounded-2xl border border-emerald-200/90 bg-gradient-to-br from-emerald-50 via-white to-teal-50/50 p-5 shadow-2xs sm:p-6 dark:border-emerald-500/30 dark:from-emerald-950/35 dark:via-zinc-900 dark:to-teal-950/20">
+        <div className="rounded-xl border border-black/10 border-l-2 border-l-[#1d4ed8] bg-[#fdfcf9] p-5 shadow-[0_1px_2px_rgba(26,25,23,0.05)] sm:p-6 dark:border-white/10 dark:border-l-[#60a5fa] dark:bg-[#1b1d20] dark:shadow-none">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div className="max-w-2xl space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="success">
-                  <Sparkles className="h-3 w-3" />
-                  FREE STARTER LAB · CERTIFICATE INCLUDED
-                </Badge>
-                <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
-                  Rp 0 · Instant Access
+                <Badge variant="success">Free starter lab</Badge>
+                <span className="font-mono text-xs text-[#6f6a63] dark:text-[#848078]">
+                  Free · Certificate included
                 </span>
               </div>
-              <h2 className="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+              <h2 className="font-display text-xl font-normal text-[#1a1917] dark:text-[#eceae4]">
                 {freeLeadMagnet.title}
               </h2>
-              <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
-                Try Tool School risk-free: ship a real REST API lab, practice with our cited AI
-                Tutor, and claim a verifiable completion certificate at Rp 0.
+              <p className="text-sm leading-relaxed text-[#57534e] dark:text-[#a4a096]">
+                Build a production REST API lab, work through chapter-cited tutoring, and earn a
+                verifiable completion credential at no cost.
               </p>
             </div>
-            <Button
-              size="md"
-              asChild
-              className="shrink-0 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400"
-            >
+            <Button size="md" asChild className="shrink-0">
               <Link href={`/courses/${freeLeadMagnet.slug}`}>
-                Start Free Lab
-                <ArrowRight className="h-4 w-4" />
+                Start free lab
+                <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
               </Link>
             </Button>
           </div>
         </div>
       )}
 
-      {/* 1-Click Track Pills — horizontal swipe on mobile, wrapped on tablet/desktop */}
+      {/* 1-Click Track Filters */}
       <div
         className="-mx-4 flex flex-nowrap items-center gap-2 overflow-x-auto px-4 pb-1 no-scrollbar sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0"
         role="group"
@@ -201,13 +193,13 @@ export function CourseCatalogClient({
             setSelectedCategory('');
             navigateWithParams({ category: '', page: 1 });
           }}
-          className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
+          className={`shrink-0 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
             !selectedCategory
-              ? 'bg-zinc-900 text-white shadow-xs dark:bg-zinc-100 dark:text-zinc-950'
-              : 'border border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700'
+              ? 'bg-[#1a1917] text-[#f8f6f1] dark:bg-[#eceae4] dark:text-[#151618]'
+              : 'border border-black/10 bg-[#fdfcf9] text-[#57534e] hover:border-black/22 hover:text-[#1a1917] dark:border-white/10 dark:bg-[#1b1d20] dark:text-[#a4a096] dark:hover:border-white/22 dark:hover:text-[#eceae4]'
           }`}
         >
-          All Tracks
+          All tracks
         </button>
         {availableCategories.map((category) => {
           const active = selectedCategory === category;
@@ -220,10 +212,10 @@ export function CourseCatalogClient({
                 setSelectedCategory(nextCat);
                 navigateWithParams({ category: nextCat, page: 1 });
               }}
-              className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
+              className={`shrink-0 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
                 active
-                  ? 'bg-indigo-600 text-white shadow-xs shadow-indigo-600/20 dark:bg-indigo-500'
-                  : 'border border-zinc-200 bg-white text-zinc-700 hover:border-indigo-300 hover:text-indigo-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-indigo-500/40 dark:hover:text-indigo-300'
+                  ? 'bg-[#1d4ed8] text-white dark:bg-[#eceae4] dark:text-[#151618]'
+                  : 'border border-black/10 bg-[#fdfcf9] text-[#57534e] hover:border-black/22 hover:text-[#1a1917] dark:border-white/10 dark:bg-[#1b1d20] dark:text-[#a4a096] dark:hover:border-white/22 dark:hover:text-[#eceae4]'
               }`}
             >
               {category}
@@ -232,17 +224,20 @@ export function CourseCatalogClient({
         })}
       </div>
 
-      {/* Search & Controls Toolbar — clean grid on mobile/tablet, inline bar on desktop */}
+      {/* Search & Controls Toolbar */}
       <form
         onSubmit={handleSearchSubmit}
-        className="flex flex-col gap-3 rounded-2xl border border-zinc-200/90 bg-white p-3.5 shadow-xs lg:flex-row lg:items-center dark:border-zinc-800/90 dark:bg-zinc-900/85"
+        className="flex flex-col gap-3 rounded-xl border border-black/10 bg-[#fdfcf9] p-3.5 shadow-[0_1px_2px_rgba(26,25,23,0.05)] lg:flex-row lg:items-center dark:border-white/10 dark:bg-[#1b1d20] dark:shadow-none"
       >
         <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6f6a63] dark:text-[#848078]"
+            strokeWidth={1.5}
+          />
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search playbooks by title, stack, or concept..."
+            placeholder="Search playbooks"
             className="pl-9 pr-8"
           />
           {query && (

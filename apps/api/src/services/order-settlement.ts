@@ -201,7 +201,7 @@ export async function settlePendingOrderInTx(
         const discountPercent = 15;
         const expiresAt = new Date(paidAt.getTime() + 60 * 24 * 60 * 60 * 1000);
 
-        await tx
+        const insertedPromo = await tx
           .insert(promoCodes)
           .values({
             code: rewardCode,
@@ -212,26 +212,31 @@ export async function settlePendingOrderInTx(
             expiresAt,
             isActive: true
           })
-          .onConflictDoNothing({ target: promoCodes.code });
+          .onConflictDoNothing({ target: promoCodes.code })
+          .returning({ code: promoCodes.code });
 
-        const insertedReward = await tx
-          .insert(referralRewards)
-          .values({
-            referrerUserId,
-            referredUserId: order.userId,
-            triggerOrderId: order.id,
-            promoCode: rewardCode,
-            discountPercent
-          })
-          .onConflictDoNothing({ target: referralRewards.triggerOrderId })
-          .returning({ id: referralRewards.id });
+        if (insertedPromo[0]) {
+          const insertedReward = await tx
+            .insert(referralRewards)
+            .values({
+              referrerUserId,
+              referredUserId: order.userId,
+              triggerOrderId: order.id,
+              promoCode: rewardCode,
+              discountPercent
+            })
+            .onConflictDoNothing()
+            .returning({ id: referralRewards.id });
 
-        if (insertedReward[0]) {
-          referralRewardIssued = {
-            referrerUserId,
-            promoCode: rewardCode,
-            discountPercent
-          };
+          if (insertedReward[0]) {
+            referralRewardIssued = {
+              referrerUserId,
+              promoCode: rewardCode,
+              discountPercent
+            };
+          } else {
+            await tx.delete(promoCodes).where(eq(promoCodes.code, rewardCode));
+          }
         }
       }
     }
@@ -296,13 +301,35 @@ export async function refundOrderInTx(
   const { order } = params;
   const refundedAt = params.refundedAt ?? new Date();
 
-  await tx
+  const refunded = await tx
     .update(orders)
     .set({
       status: 'REFUNDED',
       providerRef: params.providerRef
     })
-    .where(eq(orders.id, order.id));
+    .where(
+      and(
+        eq(orders.id, order.id),
+        inArray(orders.status, ['PAID', 'REFUNDED'])
+      )
+    )
+    .returning({ id: orders.id });
+
+  if (!refunded[0]) {
+    return;
+  }
+
+  const issuedRewards = await tx
+    .select({ promoCode: referralRewards.promoCode })
+    .from(referralRewards)
+    .where(eq(referralRewards.triggerOrderId, order.id));
+
+  for (const reward of issuedRewards) {
+    await tx
+      .update(promoCodes)
+      .set({ isActive: false })
+      .where(and(eq(promoCodes.code, reward.promoCode), eq(promoCodes.usedCount, 0)));
+  }
 
   if (order.orderType === 'COURSE_PURCHASE' && order.courseId) {
     await tx
@@ -405,13 +432,20 @@ export async function runPostSettlementSideEffects(result: SettleOrderResult): P
 
 export async function checkOrderSettledWithProvider(
   order: typeof orders.$inferSelect
-): Promise<{ settled: boolean; providerRef: string | null }> {
+): Promise<{ settled: boolean; providerRef: string | null; grossAmountIdr?: number }> {
   const isSimulatedProvider =
     order.providerRef?.startsWith('midtrans-sim-') ||
     order.providerRef?.startsWith('stripe-sim-');
 
   if (isSimulatedProvider) {
-    return { settled: true, providerRef: order.providerRef };
+    if (env.NODE_ENV === 'production') {
+      return { settled: false, providerRef: order.providerRef };
+    }
+    return {
+      settled: true,
+      providerRef: order.providerRef,
+      grossAmountIdr: order.amountIdr
+    };
   }
 
   if (
@@ -441,15 +475,22 @@ export async function checkOrderSettledWithProvider(
         transaction_status?: string;
         fraud_status?: string;
         transaction_id?: string;
+        gross_amount?: string | number;
       };
       const isSettled =
         payload.transaction_status === 'settlement' ||
         (payload.transaction_status === 'capture' && payload.fraud_status !== 'challenge');
 
       if (isSettled) {
+        const parsedGross =
+          payload.gross_amount !== undefined ? Number(payload.gross_amount) : undefined;
         return {
           settled: true,
-          providerRef: payload.transaction_id ?? order.providerRef
+          providerRef: payload.transaction_id ?? order.providerRef,
+          grossAmountIdr:
+            parsedGross !== undefined && Number.isFinite(parsedGross)
+              ? parsedGross
+              : undefined
         };
       }
     }
@@ -478,11 +519,19 @@ export async function checkOrderSettledWithProvider(
       const payload = (await sessionRes.json()) as {
         id?: string;
         payment_status?: string;
+        amount_total?: number;
+        currency?: string;
       };
       if (payload.payment_status === 'paid') {
+        const grossAmountIdr =
+          typeof payload.amount_total === 'number' &&
+          payload.currency?.toLowerCase() === 'idr'
+            ? Math.round(payload.amount_total / 100)
+            : undefined;
         return {
           settled: true,
-          providerRef: payload.id ?? order.providerRef
+          providerRef: payload.id ?? order.providerRef,
+          grossAmountIdr
         };
       }
     }

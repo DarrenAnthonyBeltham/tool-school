@@ -5,7 +5,7 @@ import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitl
 import { ExternalLink, KeyRound, Laptop, LogOut, UserCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiClientFetch, ClientApiError, getPublicApiUrl } from '@/lib/api-client';
 import { CreatorActivationCard } from './creator-activation-card';
 
@@ -37,21 +37,30 @@ export function AccountSettingsClient({ user }: { user: SessionUser }) {
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [sessionMessage, setSessionMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    void apiClientFetch<{
-      items: Array<{
-        id: string;
-        ipAddress: string | null;
-        userAgent: string | null;
-        createdAt: string;
-        expiresAt: string;
-        isCurrent: boolean;
-      }>;
-    }>('/api/me/sessions')
-      .then((res) => setSessions(res.items ?? []))
-      .catch(() => undefined)
-      .finally(() => setSessionsLoading(false));
+  const loadSessions = useCallback(async () => {
+    setSessionsLoading(true);
+    try {
+      const res = await apiClientFetch<{
+        items: Array<{
+          id: string;
+          ipAddress: string | null;
+          userAgent: string | null;
+          createdAt: string;
+          expiresAt: string;
+          isCurrent: boolean;
+        }>;
+      }>('/api/me/sessions');
+      setSessions(res.items ?? []);
+    } catch {
+      void 0;
+    } finally {
+      setSessionsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadSessions();
+  }, [loadSessions]);
 
   async function handleRevokeSession(sessionId: string) {
     setRevokingId(sessionId);
@@ -124,7 +133,7 @@ export function AccountSettingsClient({ user }: { user: SessionUser }) {
         body: JSON.stringify({
           currentPassword,
           newPassword,
-          revokeOtherSessions: false
+          revokeOtherSessions: true
         })
       });
 
@@ -137,7 +146,10 @@ export function AccountSettingsClient({ user }: { user: SessionUser }) {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setPasswordMessage('Password changed successfully.');
+      setPasswordMessage(
+        'Password changed successfully. Other active sessions have been signed out.'
+      );
+      await loadSessions();
     } catch {
       setPasswordError('Unable to reach authentication server.');
     } finally {

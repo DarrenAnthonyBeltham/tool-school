@@ -9,7 +9,7 @@ import {
   CardHeader,
   CardTitle
 } from '@tool-school/ui';
-import { CheckCircle2, Sparkles, Upload, Wallet, Wrench } from 'lucide-react';
+import { CheckCircle2, PenSquare, Upload, Wallet, Wrench } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { apiClientFetch, ClientApiError } from '@/lib/api-client';
@@ -59,8 +59,8 @@ export function CreatorActivationCard({
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="flex items-center gap-2 text-base">
-            <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-            Publish Engineering Playbooks on Tool School
+            <PenSquare className="h-4 w-4 text-[#1d4ed8] dark:text-[#60a5fa]" strokeWidth={1.5} />
+            Publish engineering playbooks on Tool School
           </CardTitle>
           <Badge variant="accent">90% Creator Share</Badge>
         </div>

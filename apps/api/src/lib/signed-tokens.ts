@@ -13,6 +13,14 @@ interface UnsubscribeTokenPayload {
   exp: number;
 }
 
+export interface CertificateProofPayload {
+  certificateCode: string;
+  recipientName: string;
+  courseTitle: string;
+  issuedAtIso: string;
+  purpose: 'certificate';
+}
+
 const DEFAULT_INVOICE_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
 const DEFAULT_UNSUBSCRIBE_TOKEN_TTL_SECONDS = 365 * 24 * 60 * 60;
 
@@ -68,6 +76,7 @@ function verifySignedPayload<T extends { purpose: string; exp: number }>(params:
   const validDerived = constantTimeEquals(providedSig, expectedSig);
   const validLegacy =
     !validDerived &&
+    env.NODE_ENV !== 'production' &&
     !env.SIGNED_TOKEN_SECRET &&
     constantTimeEquals(providedSig, signLegacyPayload(params.purpose, encoded));
 
@@ -164,4 +173,28 @@ export function buildUnsubscribeUrl(userId: string): string {
   const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
   const token = createUnsubscribeToken(userId);
   return `${appUrl}/api/notifications/unsubscribe/${token}`;
+}
+
+export function signCertificateProof(payload: Omit<CertificateProofPayload, 'purpose'>): {
+  algorithm: 'HMAC-SHA256-HKDF';
+  payloadDigest: string;
+  signature: string;
+} {
+  const canonical: CertificateProofPayload = {
+    certificateCode: payload.certificateCode.trim().toUpperCase(),
+    recipientName: payload.recipientName,
+    courseTitle: payload.courseTitle,
+    issuedAtIso: payload.issuedAtIso,
+    purpose: 'certificate'
+  };
+  const encoded = Buffer.from(JSON.stringify(canonical), 'utf8').toString('base64url');
+  const payloadDigest = createHmac('sha256', getDerivedPurposeKey('certificate-digest'))
+    .update(encoded)
+    .digest('hex');
+  const signature = signPayload('certificate', encoded);
+  return {
+    algorithm: 'HMAC-SHA256-HKDF',
+    payloadDigest,
+    signature
+  };
 }

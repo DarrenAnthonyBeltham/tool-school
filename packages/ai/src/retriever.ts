@@ -7,6 +7,118 @@ import type {
 import { sql } from 'drizzle-orm';
 import { AI_TUNING } from './config';
 
+const MAX_CONTEXTUAL_QUERY_CHARS = 600;
+const MAX_PREVIOUS_TURN_CHARS = 220;
+const MAX_SNIPPET_EXCERPT_CHARS = 220;
+const MAX_CHAPTER_TITLE_CHARS = 120;
+const FOLLOW_UP_WORD_THRESHOLD = 10;
+
+const REFERENTIAL_QUERY_PATTERN =
+  /\b(it|its|that|this|they|their|them|those|these|above|earlier|previous|former|latter)\b|\b(more detail|more details|why does|why is|how does that|how does it|what about|explain further|explain that|explain this|compare them|elaborate|go deeper|clarify|same thing)\b/i;
+
+export interface BuildContextualRetrievalQueryParams {
+  messages: ReadonlyArray<{ role: string; content: string }>;
+  selectedSnippet?: string | null;
+  activeChapterTitle?: string | null;
+}
+
+function normalizeQueryFragment(value: string): string {
+  return value
+    .replace(/```[a-zA-Z0-9_-]*\s*/g, ' ')
+    .replace(/```/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function truncateAtWordBoundary(value: string, maxChars: number): string {
+  if (value.length <= maxChars) {
+    return value;
+  }
+  const sliced = value.slice(0, maxChars);
+  const lastSpace = sliced.lastIndexOf(' ');
+  if (lastSpace > Math.floor(maxChars * 0.6)) {
+    return sliced.slice(0, lastSpace).trimEnd();
+  }
+  return sliced.trimEnd();
+}
+
+function isFollowUpOrReferentialQuery(query: string): boolean {
+  const words = query.split(/\s+/).filter(Boolean);
+  if (words.length < FOLLOW_UP_WORD_THRESHOLD) {
+    return true;
+  }
+  return REFERENTIAL_QUERY_PATTERN.test(query);
+}
+
+export function buildContextualRetrievalQuery(
+  params: BuildContextualRetrievalQueryParams
+): string {
+  const userMessages = params.messages
+    .filter((message) => message.role === 'user')
+    .map((message) => normalizeQueryFragment(message.content))
+    .filter((content) => content.length > 0);
+
+  const latestUser = userMessages[userMessages.length - 1] ?? '';
+  if (!latestUser) {
+    return '';
+  }
+
+  const followUp = isFollowUpOrReferentialQuery(latestUser);
+  const fragments: string[] = [
+    truncateAtWordBoundary(latestUser, MAX_CONTEXTUAL_QUERY_CHARS)
+  ];
+  const seenLower = latestUser.toLowerCase();
+
+  const appendFragment = (raw: string, maxFragmentChars: number) => {
+    const cleaned = truncateAtWordBoundary(
+      normalizeQueryFragment(raw),
+      maxFragmentChars
+    );
+    if (!cleaned) {
+      return;
+    }
+    const lowerCleaned = cleaned.toLowerCase();
+    if (seenLower.includes(lowerCleaned)) {
+      return;
+    }
+    const currentLength = fragments.reduce(
+      (sum, item, idx) => sum + item.length + (idx > 0 ? 1 : 0),
+      0
+    );
+    const remaining = MAX_CONTEXTUAL_QUERY_CHARS - currentLength - 1;
+    if (remaining < 16) {
+      return;
+    }
+    const bounded = truncateAtWordBoundary(cleaned, remaining);
+    if (bounded.length > 0) {
+      fragments.push(bounded);
+    }
+  };
+
+  const snippet = params.selectedSnippet
+    ? normalizeQueryFragment(params.selectedSnippet)
+    : '';
+  if (snippet.length > 0) {
+    appendFragment(snippet, MAX_SNIPPET_EXCERPT_CHARS);
+  }
+
+  if (followUp) {
+    for (let idx = userMessages.length - 2; idx >= 0; idx -= 1) {
+      const prev = userMessages[idx];
+      if (prev && prev.toLowerCase() !== seenLower) {
+        appendFragment(prev, MAX_PREVIOUS_TURN_CHARS);
+        break;
+      }
+    }
+
+    if (params.activeChapterTitle) {
+      appendFragment(params.activeChapterTitle, MAX_CHAPTER_TITLE_CHARS);
+    }
+  }
+
+  return truncateAtWordBoundary(fragments.join(' '), MAX_CONTEXTUAL_QUERY_CHARS);
+}
+
 interface RawVectorChunkRow {
   chunk_id: string;
   chapter_id: string;

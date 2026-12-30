@@ -2,6 +2,7 @@ import { Terminal } from 'lucide-react';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { getServerSession } from '@/lib/api-server';
+import { CommandPaletteTrigger } from './command-palette';
 import { HeaderNavLinks } from './header-nav-links';
 import { MobileNavMenu } from './mobile-nav-menu';
 import { ThemeToggle } from './theme-toggle';
@@ -29,32 +30,33 @@ function DesktopNavFallback() {
 function ActionsFallback() {
   return (
     <div className="flex items-center gap-2" aria-hidden="true">
-      <div className="hidden h-9 w-16 rounded-lg bg-zinc-100 sm:block dark:bg-zinc-900" />
-      <div className="h-9 w-24 rounded-lg bg-zinc-100 dark:bg-zinc-900" />
-      <div className="h-9 w-9 rounded-lg bg-zinc-100 lg:hidden dark:bg-zinc-900" />
+      <div className="hidden h-8 w-14 rounded-lg bg-[#efeae0] sm:block dark:bg-[#24262b]" />
+      <div className="h-8 w-24 rounded-lg bg-[#efeae0] dark:bg-[#24262b]" />
+      <div className="h-9 w-9 rounded-lg bg-[#efeae0] lg:hidden dark:bg-[#24262b]" />
     </div>
   );
 }
 
 export function SiteHeader() {
   return (
-    <header className="sticky top-0 z-40 border-b border-zinc-200/80 bg-white/80 backdrop-blur-lg supports-[backdrop-filter]:bg-white/75 dark:border-zinc-800/80 dark:bg-zinc-950/80 dark:supports-[backdrop-filter]:bg-zinc-950/75">
-      <div className="mx-auto flex h-15 max-w-7xl items-center justify-between px-4 sm:px-6">
+    <header className="sticky top-0 z-40 border-b border-black/10 bg-[#f8f6f1]/90 backdrop-blur-md dark:border-white/10 dark:bg-[#151618]/90">
+      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
         <div className="flex items-center gap-6">
           <Link
             href="/"
-            className="group flex items-center gap-2.5 text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-50"
+            className="flex items-center gap-2.5 text-[#1a1917] dark:text-[#eceae4]"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xs shadow-indigo-600/25 transition-transform duration-150 group-hover:scale-105">
-              <Terminal className="h-4 w-4" />
+            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#1a1917] text-[#f8f6f1] dark:bg-[#eceae4] dark:text-[#151618]">
+              <Terminal className="h-4 w-4" strokeWidth={1.5} />
             </span>
-            <span className="text-[15px] font-bold tracking-tight">Tool School</span>
+            <span className="text-base font-medium tracking-[-0.01em]">Tool School</span>
           </Link>
           <Suspense fallback={<DesktopNavFallback />}>
             <HeaderSessionDesktopNav />
           </Suspense>
         </div>
         <div className="flex items-center gap-2">
+          <CommandPaletteTrigger />
           <ThemeToggle />
           <Suspense fallback={<ActionsFallback />}>
             <HeaderSessionActions />

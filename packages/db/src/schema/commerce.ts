@@ -1,6 +1,7 @@
-import { desc } from 'drizzle-orm';
+import { desc, sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -8,6 +9,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid
 } from 'drizzle-orm/pg-core';
 import { users } from './auth';
@@ -150,7 +152,8 @@ export const creatorPayoutRequests = pgTable(
       table.creatorId,
       desc(table.createdAt)
     ),
-    index('creator_payout_requests_status_created_idx').on(table.status, table.createdAt)
+    index('creator_payout_requests_status_created_idx').on(table.status, table.createdAt),
+    check('creator_payout_requests_amount_positive_check', sql`${table.amountIdr} > 0`)
   ]
 );
 
@@ -173,6 +176,10 @@ export const referralRewards = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
   },
   (table) => [
+    uniqueIndex('referral_rewards_referrer_referred_uniq').on(
+      table.referrerUserId,
+      table.referredUserId
+    ),
     index('referral_rewards_referrer_created_idx').on(
       table.referrerUserId,
       desc(table.createdAt)

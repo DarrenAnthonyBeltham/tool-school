@@ -3,7 +3,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'next-themes';
 import { useState, type ReactNode } from 'react';
+import { CommandPalette } from './command-palette';
 import { ReferralTracker } from './referral-tracker';
+import { ToastProvider } from './toast-provider';
 
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
@@ -23,8 +25,11 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
       <QueryClientProvider client={queryClient}>
-        <ReferralTracker />
-        {children}
+        <ToastProvider>
+          <ReferralTracker />
+          <CommandPalette />
+          {children}
+        </ToastProvider>
       </QueryClientProvider>
     </ThemeProvider>
   );

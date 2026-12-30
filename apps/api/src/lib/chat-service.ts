@@ -77,9 +77,68 @@ export function sliceMessagesForContextWindow(
   return messages.slice(-maxContextMessages);
 }
 
+export interface AssistantGroundingMetadata {
+  allGrounded: boolean;
+  citedChapterPositions: number[];
+  ungroundedChapterPositions: number[];
+}
+
+export interface PersistedMessageTailItem {
+  id: string;
+  role: string;
+  plainText: string;
+}
+
+export interface RegenerateResolution {
+  isRegenerate: boolean;
+  reuseUserMessageId: string | null;
+  supersededAssistantMessageId: string | null;
+  messageCountDelta: number;
+}
+
+export function resolveRegenerateAction(
+  recentDesc: readonly PersistedMessageTailItem[],
+  incomingUserMessageText: string
+): RegenerateResolution {
+  const normalizedIncoming = incomingUserMessageText.trim();
+  const latest = recentDesc[0];
+  const previous = recentDesc[1];
+
+  if (
+    latest?.role === 'assistant' &&
+    previous?.role === 'user' &&
+    previous.plainText.trim() === normalizedIncoming
+  ) {
+    return {
+      isRegenerate: true,
+      reuseUserMessageId: previous.id,
+      supersededAssistantMessageId: latest.id,
+      messageCountDelta: 0
+    };
+  }
+
+  if (latest?.role === 'user' && latest.plainText.trim() === normalizedIncoming) {
+    return {
+      isRegenerate: true,
+      reuseUserMessageId: latest.id,
+      supersededAssistantMessageId: null,
+      messageCountDelta: 1
+    };
+  }
+
+  return {
+    isRegenerate: false,
+    reuseUserMessageId: null,
+    supersededAssistantMessageId: null,
+    messageCountDelta: 2
+  };
+}
+
 export function buildAssistantMessageParts(params: {
   text: string;
   steps?: readonly AssistantToolStep[];
+  sources?: readonly ChatSourceCitation[];
+  grounding?: AssistantGroundingMetadata;
 }): unknown[] {
   const parts: unknown[] = [];
 
@@ -114,6 +173,22 @@ export function buildAssistantMessageParts(params: {
     parts.push({
       type: 'text',
       text: params.text
+    });
+  }
+
+  if (params.sources && params.sources.length > 0) {
+    parts.push({
+      type: 'sources',
+      sources: [...params.sources]
+    });
+  }
+
+  if (params.grounding) {
+    parts.push({
+      type: 'grounding',
+      allGrounded: params.grounding.allGrounded,
+      citedChapterPositions: params.grounding.citedChapterPositions,
+      ungroundedChapterPositions: params.grounding.ungroundedChapterPositions
     });
   }
 
@@ -242,21 +317,51 @@ export async function persistChatExchange(params: {
   const now = new Date();
 
   return db.transaction(async (tx) => {
-    const insertedUser = await tx
-      .insert(chatMessages)
-      .values({
-        threadId: params.threadId,
-        role: 'user',
-        parts: [{ type: 'text', text: params.userMessageText }],
-        plainText: params.userMessageText,
-        pageContext: params.pageContext,
-        createdAt: now
+    const recentDesc = await tx
+      .select({
+        id: chatMessages.id,
+        role: chatMessages.role,
+        plainText: chatMessages.plainText
       })
-      .returning({ id: chatMessages.id });
+      .from(chatMessages)
+      .where(eq(chatMessages.threadId, params.threadId))
+      .orderBy(desc(chatMessages.createdAt))
+      .limit(2);
 
-    const userRow = insertedUser[0];
-    if (!userRow) {
-      throw new AppError('INTERNAL_ERROR', 500, 'Failed to persist user chat message');
+    const regenerate = resolveRegenerateAction(recentDesc, params.userMessageText);
+
+    let userMessageId: string;
+    if (regenerate.isRegenerate && regenerate.reuseUserMessageId) {
+      userMessageId = regenerate.reuseUserMessageId;
+      if (regenerate.supersededAssistantMessageId) {
+        // ai_usage_logs.message_id uses ON DELETE SET NULL, preserving historical billing logs safely.
+        await tx
+          .delete(chatMessages)
+          .where(
+            and(
+              eq(chatMessages.id, regenerate.supersededAssistantMessageId),
+              eq(chatMessages.threadId, params.threadId)
+            )
+          );
+      }
+    } else {
+      const insertedUser = await tx
+        .insert(chatMessages)
+        .values({
+          threadId: params.threadId,
+          role: 'user',
+          parts: [{ type: 'text', text: params.userMessageText }],
+          plainText: params.userMessageText,
+          pageContext: params.pageContext,
+          createdAt: now
+        })
+        .returning({ id: chatMessages.id });
+
+      const userRow = insertedUser[0];
+      if (!userRow) {
+        throw new AppError('INTERNAL_ERROR', 500, 'Failed to persist user chat message');
+      }
+      userMessageId = userRow.id;
     }
 
     const assistantCreatedAt = new Date(now.getTime() + 1);
@@ -285,7 +390,11 @@ export async function persistChatExchange(params: {
     await tx
       .update(chatThreads)
       .set({
-        messageCount: sql`${chatThreads.messageCount} + 2`,
+        ...(regenerate.messageCountDelta !== 0
+          ? {
+              messageCount: sql`${chatThreads.messageCount} + ${regenerate.messageCountDelta}`
+            }
+          : {}),
         studyMode: params.studyMode,
         ...(params.chapterId ? { chapterId: params.chapterId } : {}),
         updatedAt: assistantCreatedAt
@@ -311,7 +420,7 @@ export async function persistChatExchange(params: {
     });
 
     return {
-      userMessageId: userRow.id,
+      userMessageId,
       assistantMessageId: assistantRow.id
     };
   });

@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@tool-school/ui';
-import { ArrowRight, Loader2, LockOpen, Sparkles } from 'lucide-react';
+import { ArrowRight, Loader2, LockOpen } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -108,9 +108,8 @@ export function CourseAccessCta({
             </>
           ) : (
             <>
-              <Sparkles className="h-4 w-4" />
-              Enroll Free — Start Now
-              <ArrowRight className="h-4 w-4" />
+              Enroll free — start now
+              <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
             </>
           )}
         </Button>

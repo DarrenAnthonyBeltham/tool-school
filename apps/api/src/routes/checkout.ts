@@ -13,10 +13,11 @@ import {
   type PlanTier,
   type PromoDiscountType
 } from '@tool-school/shared';
-import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { env } from '../env';
 import { db } from '../lib/db';
+import { withDbRetry } from '../lib/db-retry';
 import {
   beginIdempotentRequest,
   completeIdempotentRequest,
@@ -267,6 +268,7 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
         and(
           eq(promoCodes.id, promoCandidate.id),
           eq(promoCodes.isActive, true),
+          or(isNull(promoCodes.expiresAt), gt(promoCodes.expiresAt, new Date())),
           or(isNull(promoCodes.maxUses), lt(promoCodes.usedCount, promoCodes.maxUses))
         )
       )
@@ -280,45 +282,49 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
   if (amountIdr <= 0) {
     const now = new Date();
     const freeProviderRef = `FREE-${randomUUID()}`;
-    const { settledOrder, settlement } = await db.transaction(async (tx) => {
-      await claimPromoInTx(tx);
+    const { settledOrder, settlement } = await withDbRetry(
+      () =>
+        db.transaction(async (tx) => {
+          await claimPromoInTx(tx);
 
-      const inserted = await tx
-        .insert(orders)
-        .values({
-          userId: user.id,
-          courseId,
-          orderType: resolvedOrderType,
-          targetPlanTier,
-          billingCycle,
-          amountIdr: 0,
-          discountIdr,
-          promoCode: appliedPromoCode,
-          platformFeeIdr: 0,
-          creatorNetIdr: 0,
-          status: 'PENDING',
-          provider: provider.name,
-          providerRef: freeProviderRef
-        })
-        .returning();
+          const inserted = await tx
+            .insert(orders)
+            .values({
+              userId: user.id,
+              courseId,
+              orderType: resolvedOrderType,
+              targetPlanTier,
+              billingCycle,
+              amountIdr: 0,
+              discountIdr,
+              promoCode: appliedPromoCode,
+              platformFeeIdr: 0,
+              creatorNetIdr: 0,
+              status: 'PENDING',
+              provider: provider.name,
+              providerRef: freeProviderRef
+            })
+            .returning();
 
-      const pendingOrder = inserted[0];
-      if (!pendingOrder) {
-        throw new AppError('INTERNAL_ERROR', 500, 'Failed to create free enrollment order');
-      }
+          const pendingOrder = inserted[0];
+          if (!pendingOrder) {
+            throw new AppError('INTERNAL_ERROR', 500, 'Failed to create free enrollment order');
+          }
 
-      const result = await settlePendingOrderInTx(tx, {
-        order: pendingOrder,
-        providerRef: freeProviderRef,
-        paidAt: now,
-        recipientName: user.name
-      });
+          const result = await settlePendingOrderInTx(tx, {
+            order: pendingOrder,
+            providerRef: freeProviderRef,
+            paidAt: now,
+            recipientName: user.name
+          });
 
-      return {
-        settledOrder: { ...pendingOrder, status: 'PAID' as const, paidAt: now },
-        settlement: result
-      };
-    });
+          return {
+            settledOrder: { ...pendingOrder, status: 'PAID' as const, paidAt: now },
+            settlement: result
+          };
+        }),
+      { operation: 'checkout_free_order' }
+    );
 
     await runPostSettlementSideEffects(settlement);
 
@@ -355,29 +361,33 @@ checkoutRoutes.post('/', requireAuth, async (c) => {
 
   const fees = calculateOrderFees(amountIdr, resolvedOrderType, env.PLATFORM_FEE_PERCENT);
 
-  const order = await db.transaction(async (tx) => {
-    await claimPromoInTx(tx);
+  const order = await withDbRetry(
+    () =>
+      db.transaction(async (tx) => {
+        await claimPromoInTx(tx);
 
-    const insertedRows = await tx
-      .insert(orders)
-      .values({
-        userId: user.id,
-        courseId,
-        orderType: resolvedOrderType,
-        targetPlanTier,
-        billingCycle,
-        amountIdr: fees.amountIdr,
-        discountIdr,
-        promoCode: appliedPromoCode,
-        platformFeeIdr: fees.platformFeeIdr,
-        creatorNetIdr: fees.creatorNetIdr,
-        status: 'PENDING',
-        provider: provider.name
-      })
-      .returning();
+        const insertedRows = await tx
+          .insert(orders)
+          .values({
+            userId: user.id,
+            courseId,
+            orderType: resolvedOrderType,
+            targetPlanTier,
+            billingCycle,
+            amountIdr: fees.amountIdr,
+            discountIdr,
+            promoCode: appliedPromoCode,
+            platformFeeIdr: fees.platformFeeIdr,
+            creatorNetIdr: fees.creatorNetIdr,
+            status: 'PENDING',
+            provider: provider.name
+          })
+          .returning();
 
-    return insertedRows[0];
-  });
+        return insertedRows[0];
+      }),
+    { operation: 'checkout_paid_order' }
+  );
 
   if (!order) {
     throw new AppError('INTERNAL_ERROR', 500, 'Failed to create checkout order');

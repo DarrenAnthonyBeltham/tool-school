@@ -48,6 +48,13 @@ export class StripePaymentProvider implements PaymentProvider {
     input: CheckoutSessionInput
   ): Promise<CheckoutSessionOutput> {
     if (this.hasPlaceholderKey()) {
+      if (process.env.NODE_ENV === 'production') {
+        throw new AppError(
+          'INTERNAL_ERROR',
+          500,
+          'Stripe payment provider is not configured for production'
+        );
+      }
       const providerRef = `stripe-sim-${input.orderId}`;
       return {
         provider: 'STRIPE',
@@ -70,8 +77,12 @@ export class StripePaymentProvider implements PaymentProvider {
     params.set('metadata[orderId]', input.orderId);
     params.set('metadata[userId]', input.userId);
     params.set('metadata[orderType]', input.orderType);
+    params.set('payment_intent_data[metadata][orderId]', input.orderId);
+    params.set('payment_intent_data[metadata][userId]', input.userId);
+    params.set('payment_intent_data[metadata][orderType]', input.orderType);
     if (input.courseId) {
       params.set('metadata[courseId]', input.courseId);
+      params.set('payment_intent_data[metadata][courseId]', input.courseId);
     }
     if (input.targetPlanTier) {
       params.set('metadata[targetPlanTier]', input.targetPlanTier);

@@ -1,0 +1,2 @@
+CREATE UNIQUE INDEX "referral_rewards_referrer_referred_uniq" ON "referral_rewards" USING btree ("referrer_user_id","referred_user_id");--> statement-breakpoint
+ALTER TABLE "creator_payout_requests" ADD CONSTRAINT "creator_payout_requests_amount_positive_check" CHECK ("creator_payout_requests"."amount_idr" > 0);

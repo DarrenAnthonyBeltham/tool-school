@@ -627,10 +627,12 @@ const FIXED_WINDOW_COUNTER_LUA = `
 local key = KEYS[1]
 local windowSeconds = tonumber(ARGV[1])
 local nextVal = redis.call('INCR', key)
-if nextVal == 1 or redis.call('TTL', key) < 0 then
+local ttl = redis.call('TTL', key)
+if nextVal == 1 or ttl < 0 then
   redis.call('EXPIRE', key, windowSeconds)
+  ttl = windowSeconds
 end
-return nextVal
+return {nextVal, ttl}
 `;
 
 const MAX_FALLBACK_RATE_BUCKETS = 5000;
@@ -654,11 +656,35 @@ function pruneExpiredFallbackBuckets(nowMs: number): void {
 }
 
 export function extractClientIp(headers: Headers): string {
+  if (env.TRUST_CLOUDFLARE_IP_HEADER) {
+    const cfIp = headers.get('cf-connecting-ip')?.trim();
+    if (cfIp) {
+      return cfIp;
+    }
+  }
+  const realIp = headers.get('x-real-ip')?.trim();
+  if (realIp) {
+    return realIp;
+  }
   const forwarded = headers.get('x-forwarded-for');
   if (forwarded) {
-    return forwarded.split(',')[0]?.trim() || 'unknown';
+    const hops = forwarded
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const rightmost = hops[hops.length - 1];
+    if (rightmost) {
+      return rightmost;
+    }
   }
-  return headers.get('x-real-ip')?.trim() || 'local';
+  return 'local';
+}
+
+export interface FixedWindowRateLimitStatus {
+  limit: number;
+  used: number;
+  remaining: number;
+  resetSeconds: number;
 }
 
 export async function enforceFixedWindowRateLimit(params: {
@@ -666,19 +692,30 @@ export async function enforceFixedWindowRateLimit(params: {
   limit: number;
   windowSeconds: number;
   message: string;
-}): Promise<void> {
+}): Promise<FixedWindowRateLimitStatus> {
   try {
-    const rawCount = await redis.eval(
+    const rawResult = await redis.eval(
       FIXED_WINDOW_COUNTER_LUA,
       1,
       params.key,
       params.windowSeconds
     );
-    const count = Number(rawCount) || 0;
+    const tuple = Array.isArray(rawResult)
+      ? rawResult
+      : [rawResult, params.windowSeconds];
+    const count = Number(tuple[0]) || 0;
+    const ttlSeconds = Math.max(1, Number(tuple[1]) || params.windowSeconds);
     if (count > params.limit) {
-      throw new AppError('RATE_LIMITED', 429, params.message);
+      throw new AppError('RATE_LIMITED', 429, params.message, {
+        retryAfterSec: ttlSeconds
+      });
     }
-    return;
+    return {
+      limit: params.limit,
+      used: count,
+      remaining: Math.max(0, params.limit - count),
+      resetSeconds: ttlSeconds
+    };
   } catch (error) {
     if (error instanceof AppError) {
       throw error;
@@ -693,11 +730,25 @@ export async function enforceFixedWindowRateLimit(params: {
       count: 1,
       resetAt: nowMs + params.windowSeconds * 1000
     });
-    return;
+    return {
+      limit: params.limit,
+      used: 1,
+      remaining: Math.max(0, params.limit - 1),
+      resetSeconds: params.windowSeconds
+    };
   }
 
   existing.count += 1;
+  const resetSeconds = Math.max(1, Math.ceil((existing.resetAt - nowMs) / 1000));
   if (existing.count > params.limit) {
-    throw new AppError('RATE_LIMITED', 429, params.message);
+    throw new AppError('RATE_LIMITED', 429, params.message, {
+      retryAfterSec: resetSeconds
+    });
   }
+  return {
+    limit: params.limit,
+    used: existing.count,
+    remaining: Math.max(0, params.limit - existing.count),
+    resetSeconds
+  };
 }

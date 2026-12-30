@@ -9,6 +9,7 @@ import { Hono } from 'hono';
 import { env } from '../env';
 import { isGoogleOAuthEnabled } from '../lib/auth';
 import { db, pool } from '../lib/db';
+import { rootLogger } from '../lib/logger';
 import { checkWorkerHeartbeat } from '../lib/queue';
 import { redis } from '../lib/redis';
 import { parseJsonBody, parseUuidParam } from '../lib/validation';
@@ -77,6 +78,21 @@ healthRoutes.get('/health/ready', async (c) => {
   const ready =
     pgCheck.ok && redisCheck.ok && (!env.REQUIRE_WORKER_HEARTBEAT || workerHealthy);
   const mem = process.memoryUsage();
+  const activeConnections = Math.max(0, pool.totalCount - pool.idleCount);
+  const utilizationPercent =
+    env.DB_POOL_MAX > 0 ? Math.round((activeConnections / env.DB_POOL_MAX) * 100) : 0;
+
+  if (pool.waitingCount > 0) {
+    rootLogger.warn(
+      {
+        total: pool.totalCount,
+        idle: pool.idleCount,
+        waiting: pool.waitingCount,
+        max: env.DB_POOL_MAX
+      },
+      'pg_pool_saturation_detected'
+    );
+  }
 
   return c.json(
     {
@@ -88,9 +104,12 @@ healthRoutes.get('/health/ready', async (c) => {
           ok: pgCheck.ok,
           latencyMs: pgCheck.latencyMs,
           pool: {
+            max: env.DB_POOL_MAX,
             total: pool.totalCount,
+            active: activeConnections,
             idle: pool.idleCount,
-            waiting: pool.waitingCount
+            waiting: pool.waitingCount,
+            utilizationPercent
           }
         },
         redis: { ok: redisCheck.ok, latencyMs: redisCheck.latencyMs },
@@ -98,7 +117,8 @@ healthRoutes.get('/health/ready', async (c) => {
       },
       runtime: {
         rssMb: Math.round(mem.rss / (1024 * 1024)),
-        heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024))
+        heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024)),
+        uptimeSec: Math.round(process.uptime())
       }
     },
     ready ? 200 : 503

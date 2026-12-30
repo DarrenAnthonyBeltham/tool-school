@@ -81,7 +81,7 @@ export function ChatThreadList({
 
     return (
       <div className="space-y-1">
-        <p className="px-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-zinc-400">
+        <p className="px-1.5 text-xs font-medium text-[#6f6a63] dark:text-[#848078]">
           {label}
         </p>
         {items.map((thread) => {
@@ -92,7 +92,7 @@ export function ChatThreadList({
             return (
               <div
                 key={thread.id}
-                className="flex items-center gap-1 rounded-lg border border-indigo-300 bg-white px-2 py-1 dark:border-indigo-500/50 dark:bg-zinc-900"
+                className="flex items-center gap-1 rounded-lg border border-[#1d4ed8]/40 bg-[#fdfcf9] px-2 py-1 dark:border-[#60a5fa]/40 dark:bg-[#1b1d20]"
               >
                 <Input
                   value={draftTitle}
@@ -107,17 +107,17 @@ export function ChatThreadList({
                   disabled={isMutating}
                   aria-label="Save title"
                   onClick={() => void commitRename(thread.id)}
-                  className="cursor-pointer rounded p-1 text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
+                  className="cursor-pointer rounded p-1 text-emerald-700 transition-colors hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
                 >
-                  <Check className="h-3.5 w-3.5" />
+                  <Check className="h-3.5 w-3.5" strokeWidth={1.5} />
                 </button>
                 <button
                   type="button"
                   aria-label="Cancel rename"
                   onClick={cancelRename}
-                  className="cursor-pointer rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                  className="cursor-pointer rounded p-1 text-[#6f6a63] transition-colors hover:bg-[#efeae0] hover:text-[#1a1917] dark:text-[#848078] dark:hover:bg-[#24262b] dark:hover:text-[#eceae4]"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-3.5 w-3.5" strokeWidth={1.5} />
                 </button>
               </div>
             );
@@ -128,8 +128,8 @@ export function ChatThreadList({
               key={thread.id}
               className={`group flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs transition-colors ${
                 isActive
-                  ? 'border-indigo-200 bg-indigo-50 text-indigo-900 dark:border-indigo-500/40 dark:bg-indigo-500/15 dark:text-indigo-200'
-                  : 'border-transparent text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900'
+                  ? 'border-[#1d4ed8]/25 bg-[#1d4ed8]/8 text-[#1a1917] dark:border-[#60a5fa]/30 dark:bg-[#60a5fa]/12 dark:text-[#eceae4]'
+                  : 'border-transparent text-[#57534e] hover:bg-[#efeae0] hover:text-[#1a1917] dark:text-[#a4a096] dark:hover:bg-[#24262b] dark:hover:text-[#eceae4]'
               }`}
             >
               <button
@@ -137,30 +137,37 @@ export function ChatThreadList({
                 onClick={() => onSelectThread(thread.id)}
                 className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
               >
-                <MessageSquare className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                <MessageSquare
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    isActive
+                      ? 'text-[#1d4ed8] dark:text-[#60a5fa]'
+                      : 'text-[#6f6a63] dark:text-[#848078]'
+                  }`}
+                  strokeWidth={1.5}
+                />
                 <span className="truncate font-medium">{thread.title}</span>
               </button>
-              <span className="font-mono text-[10px] text-zinc-400 group-hover:hidden">
+              <span className="shrink-0 font-mono text-xs tabular-nums text-[#6f6a63] dark:text-[#848078]">
                 {thread.messageCount}
               </span>
-              <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
+              <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                 <button
                   type="button"
                   disabled={isMutating}
                   aria-label={`Rename ${thread.title}`}
                   onClick={() => beginRename(thread)}
-                  className="cursor-pointer rounded p-1 text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                  className="cursor-pointer rounded p-1 text-[#6f6a63] transition-colors hover:bg-[#fdfcf9] hover:text-[#1a1917] dark:text-[#848078] dark:hover:bg-[#1b1d20] dark:hover:text-[#eceae4]"
                 >
-                  <Pencil className="h-3 w-3" />
+                  <Pencil className="h-3.5 w-3.5" strokeWidth={1.5} />
                 </button>
                 <button
                   type="button"
                   disabled={isMutating}
                   aria-label={`Delete ${thread.title}`}
                   onClick={() => void onDeleteThread(thread.id)}
-                  className="cursor-pointer rounded p-1 text-zinc-400 hover:bg-rose-100 hover:text-rose-700 dark:hover:bg-rose-500/20 dark:hover:text-rose-300"
+                  className="cursor-pointer rounded p-1 text-[#6f6a63] transition-colors hover:bg-rose-100 hover:text-rose-700 dark:text-[#848078] dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
                 >
-                  <Trash2 className="h-3 w-3" />
+                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                 </button>
               </div>
             </div>
@@ -171,30 +178,30 @@ export function ChatThreadList({
   }
 
   return (
-    <div className="max-h-64 space-y-3 overflow-y-auto border-b border-zinc-200 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+    <div className="max-h-64 space-y-3 overflow-y-auto border-b border-black/10 bg-[#f2efe9] p-3 dark:border-white/10 dark:bg-[#101113]">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
-          Saved Threads
+        <span className="text-xs font-semibold text-[#1a1917] dark:text-[#eceae4]">
+          Saved threads
         </span>
         <Button type="button" size="sm" variant="outline" onClick={onNewThread}>
-          <Plus className="h-3.5 w-3.5" />
-          New Chat
+          <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
+          New chat
         </Button>
       </div>
 
       {isLoading ? (
-        <p className="px-1.5 py-2 text-xs text-zinc-500 dark:text-zinc-400">
+        <p className="px-1.5 py-2 text-xs text-[#6f6a63] dark:text-[#848078]">
           Loading threads...
         </p>
       ) : threads.length === 0 ? (
-        <p className="px-1.5 py-2 text-xs text-zinc-500 dark:text-zinc-400">
+        <p className="px-1.5 py-2 text-xs text-[#6f6a63] dark:text-[#848078]">
           No saved conversations yet. Ask a question to start one.
         </p>
       ) : (
         <div className="space-y-3">
-          {renderGroup('Current Chapter', chapterThreads)}
+          {renderGroup('Current chapter', chapterThreads)}
           {renderGroup(
-            chapterThreads.length > 0 ? 'Other Chapters' : 'Course Threads',
+            chapterThreads.length > 0 ? 'Other chapters' : 'Course threads',
             otherThreads
           )}
         </div>

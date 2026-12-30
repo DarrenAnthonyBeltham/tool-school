@@ -13,9 +13,9 @@ import {
   ArrowUpRight,
   Check,
   Crown,
+  Layers,
   Loader2,
   ShieldAlert,
-  Sparkles,
   X,
   Zap
 } from 'lucide-react';
@@ -40,7 +40,7 @@ function getTierIcon(tier: PlanTier) {
     return Crown;
   }
   if (tier === 'PRO') {
-    return Sparkles;
+    return Layers;
   }
   return Zap;
 }
@@ -214,19 +214,19 @@ export function ManagePlanDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       {...({ closedby: 'any' } as Record<string, string>)}
-      className="m-auto max-h-[90dvh] w-[min(94vw,58rem)] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-0 text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50"
+      className="m-auto max-h-[90dvh] w-[min(94vw,58rem)] overflow-y-auto rounded-xl border border-black/15 bg-[#fdfcf9] p-0 text-[#1a1917] shadow-2xl dark:border-white/15 dark:bg-[#1b1d20] dark:text-[#eceae4]"
     >
-      <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-zinc-200 bg-white/95 px-6 py-5 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-950/95">
+      <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-black/10 bg-[#fdfcf9]/95 px-6 py-5 backdrop-blur-md dark:border-white/10 dark:bg-[#1b1d20]/95">
         <div>
           <div className="flex items-center gap-2">
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-indigo-600/10 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-400">
-              <Sparkles className="h-3.5 w-3.5" />
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-black/10 bg-[#f2efe9] text-[#1d4ed8] dark:border-white/10 dark:bg-[#24262b] dark:text-[#60a5fa]">
+              <Layers className="h-3.5 w-3.5" strokeWidth={1.5} />
             </span>
-            <h1 id={titleId} className="text-lg font-semibold tracking-tight">
-              Manage Tool School AI Plan
-            </h1>
+            <h2 id={titleId} className="text-lg font-medium text-[#1a1917] dark:text-[#eceae4]">
+              Manage Tool School AI plan
+            </h2>
           </div>
-          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-xs text-[#6f6a63] dark:text-[#848078]">
             Upgrade for deeper RAG synthesis and interview drills, switch billing cycles, or downgrade to Starter anytime.
           </p>
         </div>
@@ -235,9 +235,9 @@ export function ManagePlanDialog({
           type="button"
           onClick={() => onOpenChange(false)}
           aria-label="Close plan manager"
-          className="cursor-pointer rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-900 dark:hover:text-zinc-200"
+          className="cursor-pointer rounded-md p-1.5 text-[#6f6a63] transition-colors hover:bg-[#f2efe9] hover:text-[#1a1917] dark:text-[#848078] dark:hover:bg-[#24262b] dark:hover:text-[#eceae4]"
         >
-          <X className="h-4 w-4" />
+          <X className="h-4 w-4" strokeWidth={1.5} />
         </button>
       </div>
 
@@ -246,15 +246,15 @@ export function ManagePlanDialog({
           <div
             role="group"
             aria-label="Billing cycle"
-            className="inline-flex items-center rounded-xl border border-zinc-200 bg-zinc-50 p-1 dark:border-zinc-800 dark:bg-zinc-900"
+            className="inline-flex items-center rounded-lg border border-black/10 bg-[#f2efe9] p-1 dark:border-white/10 dark:bg-[#101113]"
           >
             <button
               type="button"
               onClick={() => setSelectedCycle('MONTHLY')}
-              className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              className={`cursor-pointer rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
                 selectedCycle === 'MONTHLY'
-                  ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-50'
-                  : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+                  ? 'bg-[#fdfcf9] text-[#1a1917] shadow-2xs dark:bg-[#24262b] dark:text-[#eceae4]'
+                  : 'text-[#57534e] hover:text-[#1a1917] dark:text-[#a4a096] dark:hover:text-[#eceae4]'
               }`}
             >
               Monthly
@@ -262,15 +262,15 @@ export function ManagePlanDialog({
             <button
               type="button"
               onClick={() => setSelectedCycle('ANNUAL')}
-              className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              className={`flex cursor-pointer items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
                 selectedCycle === 'ANNUAL'
-                  ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-50'
-                  : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+                  ? 'bg-[#fdfcf9] text-[#1a1917] shadow-2xs dark:bg-[#24262b] dark:text-[#eceae4]'
+                  : 'text-[#57534e] hover:text-[#1a1917] dark:text-[#a4a096] dark:hover:text-[#eceae4]'
               }`}
             >
               <span>Annual</span>
               {annualDiscountPercent > 0 && (
-                <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                <span className="rounded bg-[#15803d]/15 px-1.5 py-0.5 font-mono text-xs font-medium text-[#15803d] dark:text-[#4ade80]">
                   Save {annualDiscountPercent}%
                 </span>
               )}
@@ -280,10 +280,10 @@ export function ManagePlanDialog({
           <Link
             href="/pricing"
             onClick={() => onOpenChange(false)}
-            className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#1d4ed8] hover:underline dark:text-[#60a5fa]"
           >
             View full feature matrix
-            <ArrowUpRight className="h-3.5 w-3.5" />
+            <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
           </Link>
         </div>
 
@@ -394,16 +394,16 @@ export function ManagePlanDialog({
             return (
               <div
                 key={plan.tier}
-                className={`flex flex-col justify-between rounded-2xl border p-5 transition-colors ${
+                className={`flex flex-col justify-between rounded-xl border p-5 transition-colors ${
                   plan.highlighted
-                    ? 'border-indigo-500 bg-indigo-50/30 ring-1 ring-indigo-500/20 dark:border-indigo-500/70 dark:bg-indigo-500/10'
-                    : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/60'
+                    ? 'border-[#1d4ed8] bg-[#1d4ed8]/[0.03] dark:border-[#60a5fa] dark:bg-[#60a5fa]/[0.06]'
+                    : 'border-black/10 bg-[#f8f6f1] dark:border-white/10 dark:bg-[#151618]'
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 text-sm font-semibold">
-                      <Icon className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                      <Icon className="h-4 w-4 text-[#1d4ed8] dark:text-[#60a5fa]" strokeWidth={1.5} />
                       {plan.name}
                     </span>
                     {isExactCurrent ? (
@@ -415,20 +415,20 @@ export function ManagePlanDialog({
                     ) : null}
                   </div>
 
-                  <p className="mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                  <p className="mt-2 text-xs leading-relaxed text-[#57534e] dark:text-[#a4a096]">
                     {plan.tagline}
                   </p>
 
-                  <div className="mt-4 border-y border-zinc-100 py-3 dark:border-zinc-800">
+                  <div className="mt-4 border-y border-black/10 py-3 dark:border-white/10">
                     <div className="flex items-baseline gap-1">
-                      <span className="font-mono text-2xl font-bold tracking-tight">
+                      <span className="font-mono text-2xl font-semibold tracking-tight tabular-nums">
                         {effectiveMonthly === 0 ? 'Free' : formatIdr(effectiveMonthly)}
                       </span>
                       {effectiveMonthly > 0 && (
-                        <span className="text-xs text-zinc-500">/month</span>
+                        <span className="text-xs text-[#6f6a63] dark:text-[#848078]">/month</span>
                       )}
                     </div>
-                    <p className="mt-1 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                    <p className="mt-1 font-mono text-xs text-[#6f6a63] tabular-nums dark:text-[#848078]">
                       {displayPrice === 0
                         ? 'Included with every account'
                         : selectedCycle === 'ANNUAL'
@@ -441,9 +441,9 @@ export function ManagePlanDialog({
                     {plan.highlights.map((item) => (
                       <li
                         key={item}
-                        className="flex items-start gap-2 text-xs leading-snug text-zinc-700 dark:text-zinc-300"
+                        className="flex items-start gap-2 text-xs leading-snug text-[#1a1917] dark:text-[#eceae4]"
                       >
-                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1d4ed8] dark:text-[#60a5fa]" strokeWidth={1.75} />
                         <span>{item}</span>
                       </li>
                     ))}
@@ -483,8 +483,8 @@ export function ManagePlanDialog({
                     )}
                   </Button>
                   {plan.tier !== 'FREE' && !isExactCurrent && (
-                    <p className="mt-2 text-center text-[10px] text-zinc-400">
-                      Checkout: {formatSubscriptionOrderLabel(getOrderTypeForPlanTier(plan.tier), plan.tier, selectedCycle)}
+                    <p className="mt-2 text-center text-xs text-[#6f6a63] dark:text-[#848078]">
+                      {formatSubscriptionOrderLabel(getOrderTypeForPlanTier(plan.tier), plan.tier, selectedCycle)}
                     </p>
                   )}
                 </div>

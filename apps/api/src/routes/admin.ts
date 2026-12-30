@@ -553,27 +553,67 @@ adminRoutes.get('/payout-requests', async (c) => {
   return c.json({ items: rows });
 });
 
+const ALLOWED_PAYOUT_TRANSITIONS: Record<string, ReadonlySet<string>> = {
+  PENDING: new Set(['APPROVED', 'PAID', 'REJECTED']),
+  APPROVED: new Set(['PAID', 'REJECTED']),
+  PAID: new Set(),
+  REJECTED: new Set()
+};
+
 adminRoutes.patch('/payout-requests/:requestId', async (c) => {
   const actor = getAuthenticatedUser(c);
   const requestId = parseUuidParam(c.req.param('requestId'), 'requestId');
   const body = await parseJsonBody(c, processPayoutRequestSchema);
 
   const now = new Date();
-  const updated = await db
-    .update(creatorPayoutRequests)
-    .set({
-      status: body.status,
-      adminNote: body.adminNote?.trim() || null,
-      processedBy: actor.id,
-      processedAt: now
-    })
-    .where(eq(creatorPayoutRequests.id, requestId))
-    .returning();
+  const { record, previousStatus } = await db.transaction(async (tx) => {
+    const existingRows = await tx
+      .select()
+      .from(creatorPayoutRequests)
+      .where(eq(creatorPayoutRequests.id, requestId))
+      .for('update')
+      .limit(1);
 
-  const record = updated[0];
-  if (!record) {
-    throw new AppError('NOT_FOUND', 404, 'Payout request not found');
-  }
+    const existing = existingRows[0];
+    if (!existing) {
+      throw new AppError('NOT_FOUND', 404, 'Payout request not found');
+    }
+
+    if (existing.status === body.status) {
+      throw new AppError(
+        'CONFLICT',
+        409,
+        `Payout request is already marked as ${existing.status}`
+      );
+    }
+
+    const allowedNext = ALLOWED_PAYOUT_TRANSITIONS[existing.status] ?? new Set<string>();
+    if (!allowedNext.has(body.status)) {
+      throw new AppError(
+        'CONFLICT',
+        409,
+        `Cannot transition payout request from ${existing.status} to ${body.status}`
+      );
+    }
+
+    const updated = await tx
+      .update(creatorPayoutRequests)
+      .set({
+        status: body.status,
+        adminNote: body.adminNote?.trim() || null,
+        processedBy: actor.id,
+        processedAt: now
+      })
+      .where(eq(creatorPayoutRequests.id, requestId))
+      .returning();
+
+    const updatedRecord = updated[0];
+    if (!updatedRecord) {
+      throw new AppError('NOT_FOUND', 404, 'Payout request not found');
+    }
+
+    return { record: updatedRecord, previousStatus: existing.status };
+  });
 
   await recordAuditLog({
     actorId: actor.id,
@@ -581,6 +621,7 @@ adminRoutes.patch('/payout-requests/:requestId', async (c) => {
     targetType: 'creator_payout_request',
     targetId: record.id,
     metadata: {
+      previousStatus,
       status: record.status,
       amountIdr: record.amountIdr,
       creatorId: record.creatorId

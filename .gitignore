@@ -33,3 +33,8 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 *.pem
+
+# Local agent/opencode metadata (not part of the product)
+.agents/
+.ai-team/
+.opencode/

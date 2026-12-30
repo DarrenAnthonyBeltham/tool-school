@@ -17,14 +17,17 @@ export function SelectTrigger({
   return (
     <SelectPrimitive.Trigger
       className={cn(
-        'group flex h-9 w-full items-center justify-between gap-3 rounded-lg border border-zinc-200/90 bg-white pl-3.5 pr-3 text-sm text-zinc-900 shadow-2xs transition-all duration-150 hover:border-zinc-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 data-[state=open]:border-indigo-500/70 data-[state=open]:ring-2 data-[state=open]:ring-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-zinc-400 cursor-pointer dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:border-zinc-700 dark:data-[state=open]:border-indigo-400/70 dark:data-[placeholder]:text-zinc-500 [&>span]:truncate',
+        'group flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-black/12 bg-[#fdfcf9] px-3 text-sm text-[#1a1917] transition-[color,background-color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-black/22 focus-visible:border-[#1d4ed8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/25 data-[state=open]:border-[#1d4ed8] disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-[#6f6a63] dark:border-white/12 dark:bg-[#101113] dark:text-[#eceae4] dark:hover:border-white/22 dark:focus-visible:border-[#60a5fa] dark:focus-visible:ring-[#60a5fa]/25 dark:data-[state=open]:border-[#60a5fa] dark:data-[placeholder]:text-[#848078] [&>span]:truncate',
         className
       )}
       {...props}
     >
       {children}
       <SelectPrimitive.Icon asChild>
-        <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-200 ease-out group-data-[state=open]:rotate-180 group-data-[state=open]:text-indigo-600 dark:text-zinc-500 dark:group-data-[state=open]:text-indigo-400" />
+        <ChevronDown
+          className="h-4 w-4 shrink-0 text-[#6f6a63] transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-data-[state=open]:rotate-180 group-data-[state=open]:text-[#1a1917] dark:text-[#848078] dark:group-data-[state=open]:text-[#eceae4]"
+          strokeWidth={1.5}
+        />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
@@ -42,21 +45,20 @@ export function SelectContent({
         position={position}
         sideOffset={6}
         className={cn(
-          'select-content-animated relative z-[60] max-h-72 min-w-[9rem] overflow-hidden rounded-xl border border-zinc-200/90 bg-white/95 text-zinc-900 shadow-xl shadow-zinc-950/10 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/95 dark:text-zinc-100 dark:shadow-black/50',
-          position === 'popper' &&
-            'min-w-[var(--radix-select-trigger-width)]',
+          'select-content-animated relative z-[60] max-h-72 min-w-[9rem] overflow-hidden rounded-xl border border-black/12 bg-[#fdfcf9] text-[#1a1917] shadow-[0_8px_24px_rgba(26,25,23,0.10)] dark:border-white/12 dark:bg-[#1b1d20] dark:text-[#eceae4] dark:shadow-[0_12px_32px_rgba(0,0,0,0.45)]',
+          position === 'popper' && 'min-w-[var(--radix-select-trigger-width)]',
           className
         )}
         {...props}
       >
-        <SelectPrimitive.ScrollUpButton className="flex cursor-default items-center justify-center py-1 text-zinc-400">
-          <ChevronUp className="h-4 w-4" />
+        <SelectPrimitive.ScrollUpButton className="flex cursor-default items-center justify-center py-1 text-[#6f6a63]">
+          <ChevronUp className="h-4 w-4" strokeWidth={1.5} />
         </SelectPrimitive.ScrollUpButton>
-        <SelectPrimitive.Viewport className="p-1.5">
+        <SelectPrimitive.Viewport className="p-1">
           {children}
         </SelectPrimitive.Viewport>
-        <SelectPrimitive.ScrollDownButton className="flex cursor-default items-center justify-center py-1 text-zinc-400">
-          <ChevronDown className="h-4 w-4" />
+        <SelectPrimitive.ScrollDownButton className="flex cursor-default items-center justify-center py-1 text-[#6f6a63]">
+          <ChevronDown className="h-4 w-4" strokeWidth={1.5} />
         </SelectPrimitive.ScrollDownButton>
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
@@ -71,14 +73,14 @@ export function SelectItem({
   return (
     <SelectPrimitive.Item
       className={cn(
-        'relative flex w-full cursor-pointer select-none items-center rounded-lg py-2 pl-8 pr-3 text-sm text-zinc-700 outline-none transition-colors duration-100 focus:bg-indigo-50 focus:text-indigo-900 data-[state=checked]:font-medium data-[state=checked]:text-indigo-700 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 dark:text-zinc-300 dark:focus:bg-indigo-500/15 dark:focus:text-indigo-200 dark:data-[state=checked]:text-indigo-300',
+        'relative flex w-full cursor-pointer select-none items-center rounded-lg py-2 pl-8 pr-3 text-sm text-[#57534e] outline-none transition-colors duration-100 focus:bg-[#efeae0] focus:text-[#1a1917] data-[state=checked]:font-medium data-[state=checked]:text-[#1d4ed8] data-[disabled]:pointer-events-none data-[disabled]:opacity-50 dark:text-[#a4a096] dark:focus:bg-[#24262b] dark:focus:text-[#eceae4] dark:data-[state=checked]:text-[#93c5fd]',
         className
       )}
       {...props}
     >
       <span className="absolute left-2.5 flex h-4 w-4 items-center justify-center">
         <SelectPrimitive.ItemIndicator>
-          <Check className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+          <Check className="h-4 w-4 text-[#1d4ed8] dark:text-[#60a5fa]" strokeWidth={1.5} />
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>

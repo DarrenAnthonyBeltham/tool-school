@@ -17,7 +17,6 @@ import {
   Layers,
   Loader2,
   ShieldCheck,
-  Sparkles,
   Zap
 } from 'lucide-react';
 import Link from 'next/link';
@@ -27,7 +26,7 @@ import { trackAnalyticsEvent } from '@/lib/analytics';
 import { getPublicApiUrl } from '@/lib/api-client';
 import type { SubscriptionChangeResponse } from '@/lib/api-types';
 import { formatIdr } from '@/lib/format';
-import { AmbientAurora, MotionReveal, SpotlightCard } from './motion-primitives';
+import { MotionReveal } from './motion-primitives';
 
 interface PricingPlansClientProps {
   plans: PlanDefinition[];
@@ -163,38 +162,33 @@ export function PricingPlansClient({
 
   return (
     <div className="flex flex-col">
-      <section className="relative overflow-hidden border-b border-zinc-200/80 bg-hero-atmosphere dark:border-zinc-800/80">
-        <AmbientAurora variant="hero" />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-grid-subtle [mask-image:linear-gradient(to_bottom,white,transparent_95%)]"
-        />
-        <div className="animate-hero-enter relative mx-auto max-w-3xl px-4 py-12 text-center sm:px-6 sm:py-16">
-          <Badge variant="accent">Tool School AI Plans</Badge>
-          <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-zinc-900 sm:text-5xl dark:text-zinc-50">
-            Turn dense technical playbooks into{' '}
-            <span className="animate-gradient-text bg-gradient-to-r from-indigo-600 via-violet-500 to-emerald-500 bg-clip-text text-transparent dark:from-indigo-400 dark:via-violet-400 dark:to-emerald-400">
-              production mastery
-            </span>
-            .
+      <section className="border-b border-black/10 bg-[#f8f6f1] dark:border-white/10 dark:bg-[#151618]">
+        <div className="animate-hero-enter mx-auto max-w-3xl px-4 py-12 text-center sm:px-6 sm:py-16">
+          <p className="font-mono text-xs text-[#6f6a63] dark:text-[#848078]">
+            Tool School AI plans
+          </p>
+          <h1 className="font-display mt-3 text-3xl font-normal tracking-[-0.025em] text-[#1a1917] sm:text-5xl dark:text-[#eceae4]">
+            Study deeper across every engineering playbook
           </h1>
-          <p className="mt-4 text-sm leading-relaxed text-zinc-600 sm:text-base lg:text-lg dark:text-zinc-400">
-            Every course includes lifetime reading and Starter AI guidance. Upgrade your AI Plan to unlock deeper pgvector synthesis, Architect &amp; Interview study modes, one-click Executive Briefs, and unlimited Auto-Quizzes across your entire library.
+          <p className="mt-4 text-sm leading-relaxed text-[#57534e] sm:text-base lg:text-lg dark:text-[#a4a096]">
+            Every course includes lifetime reading and Starter tutor access. Upgrade for wider
+            cross-chapter retrieval, Architect and Interview drills, executive briefs, and
+            unlimited auto-quizzes.
           </p>
 
           <div className="mt-8 flex flex-col items-center gap-3">
             <div
               role="group"
               aria-label="Choose billing cadence"
-              className="inline-flex items-center rounded-xl border border-zinc-200/90 bg-white/90 p-1 shadow-sm backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-900/90"
+              className="inline-flex items-center rounded-lg border border-black/10 bg-[#f2efe9] p-1 dark:border-white/10 dark:bg-[#101113]"
             >
               <button
                 type="button"
                 onClick={() => setBillingCycle('MONTHLY')}
-                className={`cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold transition-all ${
+                className={`cursor-pointer rounded-md px-4 py-1.5 text-sm font-medium transition-colors duration-150 ${
                   billingCycle === 'MONTHLY'
-                    ? 'bg-zinc-900 text-white shadow-xs dark:bg-zinc-100 dark:text-zinc-900'
-                    : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                    ? 'bg-[#fdfcf9] text-[#1a1917] shadow-[0_1px_2px_rgba(26,25,23,0.06)] dark:bg-[#24262b] dark:text-[#eceae4]'
+                    : 'text-[#6f6a63] hover:text-[#1a1917] dark:text-[#848078] dark:hover:text-[#eceae4]'
                 }`}
               >
                 Monthly
@@ -202,21 +196,21 @@ export function PricingPlansClient({
               <button
                 type="button"
                 onClick={() => setBillingCycle('ANNUAL')}
-                className={`flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-all ${
+                className={`flex cursor-pointer items-center gap-2 rounded-md px-4 py-1.5 text-sm font-medium transition-colors duration-150 ${
                   billingCycle === 'ANNUAL'
-                    ? 'bg-zinc-900 text-white shadow-xs dark:bg-zinc-100 dark:text-zinc-900'
-                    : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                    ? 'bg-[#fdfcf9] text-[#1a1917] shadow-[0_1px_2px_rgba(26,25,23,0.06)] dark:bg-[#24262b] dark:text-[#eceae4]'
+                    : 'text-[#6f6a63] hover:text-[#1a1917] dark:text-[#848078] dark:hover:text-[#eceae4]'
                 }`}
               >
                 <span>Annual</span>
                 {annualDiscountPercent > 0 && (
-                  <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300">
+                  <span className="rounded bg-[#eef7f0] px-1.5 py-0.5 font-mono text-xs text-[#15803d] tabular-nums dark:bg-[#4ade80]/12 dark:text-[#86efac]">
                     Save {annualDiscountPercent}%
                   </span>
                 )}
               </button>
             </div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs text-[#6f6a63] dark:text-[#848078]">
               Instant activation · Downloadable PDF invoices · Switch or downgrade anytime in Billing
             </p>
           </div>
@@ -226,12 +220,12 @@ export function PricingPlansClient({
       <div className="mx-auto w-full max-w-6xl space-y-16 px-4 py-12 sm:px-6 sm:py-14">
 
       {errorMessage && (
-        <div className="mx-auto max-w-2xl rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-center text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+        <div className="mx-auto max-w-2xl rounded-xl border border-[#b91c1c]/25 bg-[#fef2f2] px-4 py-3 text-center text-sm text-[#b91c1c] dark:border-[#f87171]/25 dark:bg-[#f87171]/10 dark:text-[#fca5a5]">
           {errorMessage}
         </div>
       )}
 
-      <section className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+      <section className="grid gap-6 md:grid-cols-3">
         {plans.map((plan, planIdx) => {
           const isCurrentPlan =
             isAuthenticated &&
@@ -261,59 +255,56 @@ export function PricingPlansClient({
 
           let ctaText = plan.ctaLabel;
           if (isCurrentPlan) {
-            ctaText = 'Current Plan';
+            ctaText = 'Current plan';
           } else if (isSameTierDifferentCycle) {
             ctaText =
               billingCycle === 'ANNUAL'
                 ? plan.annualSavingsPercent > 0
-                  ? `Switch to Annual & Save ${plan.annualSavingsPercent}%`
-                  : 'Switch to Annual'
-                : 'Switch to Monthly';
+                  ? `Switch to annual and save ${plan.annualSavingsPercent}%`
+                  : 'Switch to annual'
+                : 'Switch to monthly';
           } else if (isAuthenticated && plan.tier === 'FREE') {
-            ctaText = 'Manage in Billing';
+            ctaText = 'Manage in billing';
           } else if (isAuthenticated && !isUpgrade) {
             ctaText = `Switch to ${plan.name}`;
           }
 
           return (
-            <MotionReveal key={plan.tier} delayMs={planIdx * 90} className="h-full">
-              <SpotlightCard
-                tint={plan.highlighted ? 'indigo' : isMax ? 'violet' : 'sky'}
-                className={`relative flex h-full flex-col justify-between overflow-hidden rounded-2xl border p-7 transition-all duration-300 hover:-translate-y-1 ${
+            <MotionReveal key={plan.tier} delayMs={planIdx * 50} className="h-full">
+              <div
+                className={`flex h-full flex-col justify-between rounded-xl border p-6 transition-colors duration-150 ${
                   plan.highlighted
-                    ? 'shimmer-overlay border-indigo-500 bg-white shadow-xl shadow-indigo-500/12 ring-1 ring-indigo-500/30 dark:border-indigo-400/70 dark:bg-zinc-900'
+                    ? 'border-[#1d4ed8]/40 border-t-2 border-t-[#1d4ed8] bg-[#fdfcf9] shadow-[0_8px_24px_rgba(26,25,23,0.06)] dark:border-[#60a5fa]/35 dark:border-t-[#60a5fa] dark:bg-[#1b1d20] dark:shadow-none'
                     : isMax
-                      ? 'border-zinc-800 bg-zinc-950 text-zinc-50 shadow-xl hover:border-indigo-500/50 dark:border-zinc-700 dark:bg-zinc-900/95'
-                      : 'border-zinc-200/90 bg-white shadow-2xs hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900/70'
+                      ? 'border-black/15 bg-[#1a1917] text-[#eceae4] dark:border-white/15 dark:bg-[#101113]'
+                      : 'border-black/10 bg-[#fdfcf9] shadow-[0_1px_2px_rgba(26,25,23,0.05)] dark:border-white/10 dark:bg-[#1b1d20] dark:shadow-none'
                 }`}
               >
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5">
                     <span
-                      className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-                        plan.highlighted
-                          ? 'bg-indigo-600 text-white'
-                          : isMax
-                            ? 'bg-indigo-500/20 text-indigo-300'
-                            : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
+                      className={`flex h-8 w-8 items-center justify-center rounded-lg border ${
+                        isMax
+                          ? 'border-white/12 bg-white/8 text-[#eceae4]'
+                          : 'border-black/10 bg-[#f2efe9] text-[#57534e] dark:border-white/10 dark:bg-[#24262b] dark:text-[#a4a096]'
                       }`}
                     >
                       {plan.tier === 'MAX' ? (
-                        <Crown className="h-4 w-4" />
+                        <Crown className="h-4 w-4" strokeWidth={1.5} />
                       ) : plan.tier === 'PRO' ? (
-                        <Sparkles className="h-4 w-4" />
+                        <Layers className="h-4 w-4" strokeWidth={1.5} />
                       ) : (
-                        <Zap className="h-4 w-4" />
+                        <Zap className="h-4 w-4" strokeWidth={1.5} />
                       )}
                     </span>
                     <div>
-                      <h2 className="text-lg font-bold tracking-tight">{plan.name}</h2>
+                      <h2 className="text-lg font-semibold tracking-tight">{plan.name}</h2>
                       <p
-                        className={`text-[11px] font-medium ${
+                        className={`text-xs ${
                           isMax
-                            ? 'text-zinc-400'
-                            : 'text-zinc-500 dark:text-zinc-400'
+                            ? 'text-[#a4a096]'
+                            : 'text-[#6f6a63] dark:text-[#848078]'
                         }`}
                       >
                         {plan.audience}
@@ -325,10 +316,10 @@ export function PricingPlansClient({
                     <Badge variant="success">Active</Badge>
                   ) : plan.badge ? (
                     <span
-                      className={`rounded-md px-2.5 py-1 font-mono text-[11px] font-semibold ${
+                      className={`rounded-md px-2.5 py-1 font-mono text-xs font-medium ${
                         plan.highlighted
-                          ? 'bg-indigo-600 text-white'
-                          : 'border border-indigo-400/30 bg-indigo-500/15 text-indigo-200'
+                          ? 'bg-[#1d4ed8] text-white dark:bg-[#60a5fa] dark:text-[#101113]'
+                          : 'border border-white/15 bg-white/10 text-[#eceae4]'
                       }`}
                     >
                       {plan.badge}
@@ -338,7 +329,7 @@ export function PricingPlansClient({
 
                 <p
                   className={`mt-4 text-sm leading-relaxed ${
-                    isMax ? 'text-zinc-300' : 'text-zinc-600 dark:text-zinc-400'
+                    isMax ? 'text-[#c9c5bc]' : 'text-[#57534e] dark:text-[#a4a096]'
                   }`}
                 >
                   {plan.description}
@@ -347,18 +338,18 @@ export function PricingPlansClient({
                 <div
                   className={`mt-6 border-y py-5 ${
                     isMax
-                      ? 'border-zinc-800'
-                      : 'border-zinc-100 dark:border-zinc-800'
+                      ? 'border-white/10'
+                      : 'border-black/10 dark:border-white/10'
                   }`}
                 >
                   <div className="flex items-baseline gap-1.5">
-                    <span className="font-mono text-3xl font-bold tracking-tight">
+                    <span className="font-mono text-3xl font-semibold tracking-tight tabular-nums">
                       {effectiveMonthly === 0 ? 'Free' : formatIdr(effectiveMonthly)}
                     </span>
                     {effectiveMonthly > 0 && (
                       <span
                         className={`text-xs ${
-                          isMax ? 'text-zinc-400' : 'text-zinc-500 dark:text-zinc-400'
+                          isMax ? 'text-[#a4a096]' : 'text-[#6f6a63] dark:text-[#848078]'
                         }`}
                       >
                         / month
@@ -366,22 +357,22 @@ export function PricingPlansClient({
                     )}
                   </div>
 
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-xs">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
                     {billedTotal === 0 ? (
-                      <span className={isMax ? 'text-zinc-400' : 'text-zinc-500'}>
+                      <span className={isMax ? 'text-[#a4a096]' : 'text-[#6f6a63] dark:text-[#848078]'}>
                         No credit card required
                       </span>
                     ) : billingCycle === 'ANNUAL' ? (
                       <>
-                        <span className={isMax ? 'text-zinc-400' : 'text-zinc-500'}>
+                        <span className={isMax ? 'text-[#a4a096]' : 'text-[#6f6a63] dark:text-[#848078]'}>
                           {formatIdr(billedTotal)} billed yearly
                         </span>
-                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
+                        <span className="rounded bg-[#15803d]/15 px-1.5 py-0.5 text-xs font-medium text-[#15803d] dark:text-[#4ade80]">
                           Save {formatIdr(yearlySavings)}/yr
                         </span>
                       </>
                     ) : (
-                      <span className={isMax ? 'text-zinc-400' : 'text-zinc-500'}>
+                      <span className={isMax ? 'text-[#a4a096]' : 'text-[#6f6a63] dark:text-[#848078]'}>
                         Billed monthly · Cancel anytime
                       </span>
                     )}
@@ -393,15 +384,16 @@ export function PricingPlansClient({
                     <li
                       key={item}
                       className={`flex items-start gap-2.5 text-sm leading-snug ${
-                        isMax ? 'text-zinc-200' : 'text-zinc-700 dark:text-zinc-300'
+                        isMax ? 'text-[#eceae4]' : 'text-[#1a1917] dark:text-[#eceae4]'
                       }`}
                     >
                       <Check
                         className={`mt-0.5 h-4 w-4 shrink-0 ${
                           isMax
-                            ? 'text-indigo-400'
-                            : 'text-indigo-600 dark:text-indigo-400'
+                            ? 'text-[#60a5fa]'
+                            : 'text-[#1d4ed8] dark:text-[#60a5fa]'
                         }`}
+                        strokeWidth={1.75}
                       />
                       <span>{item}</span>
                     </li>
@@ -426,24 +418,24 @@ export function PricingPlansClient({
                   onClick={() => void handleSelectPlan(plan)}
                   className={`w-full ${
                     isMax && !isCurrentPlan
-                      ? 'bg-indigo-500 text-white hover:bg-indigo-400'
+                      ? 'bg-[#eceae4] text-[#151618] hover:bg-[#d8d4cb]'
                       : ''
                   }`}
                 >
                   {busyTier === plan.tier ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      Redirecting to Checkout...
+                      Redirecting to checkout...
                     </>
                   ) : (
                     <>
                       {ctaText}
-                      {!isCurrentPlan && <ArrowRight className="h-4 w-4" />}
+                      {!isCurrentPlan && <ArrowRight className="h-4 w-4" strokeWidth={1.5} />}
                     </>
                   )}
                 </Button>
               </div>
-              </SpotlightCard>
+              </div>
             </MotionReveal>
           );
         })}
@@ -453,18 +445,18 @@ export function PricingPlansClient({
         {VALUE_PILLARS.map((pillar, idx) => {
           const Icon = pillar.icon;
           return (
-            <MotionReveal key={pillar.title} delayMs={idx * 85} className="h-full">
-              <SpotlightCard className="h-full rounded-2xl border border-zinc-200/90 bg-white shadow-2xs transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md dark:border-zinc-800/90 dark:bg-zinc-900/80">
+            <MotionReveal key={pillar.title} delayMs={idx * 50} className="h-full">
+              <Card className="h-full">
                 <CardHeader>
-                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
-                    <Icon className="h-4 w-4" />
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/10 bg-[#f2efe9] text-[#57534e] dark:border-white/10 dark:bg-[#24262b] dark:text-[#a4a096]">
+                    <Icon className="h-4 w-4" strokeWidth={1.5} />
                   </span>
                   <CardTitle className="mt-3 text-base">{pillar.title}</CardTitle>
                 </CardHeader>
-                <CardContent className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                <CardContent className="text-sm leading-relaxed text-[#57534e] dark:text-[#a4a096]">
                   {pillar.description}
                 </CardContent>
-              </SpotlightCard>
+              </Card>
             </MotionReveal>
           );
         })}
@@ -475,17 +467,17 @@ export function PricingPlansClient({
           <div>
             <h2
               id="plan-comparison-heading"
-              className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50"
+              className="font-display text-2xl font-normal tracking-[-0.02em] text-[#1a1917] dark:text-[#eceae4]"
             >
-              Compare every AI capability
+              Compare every capability
             </h2>
-            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-              Clear entitlements mapped directly to the Tool School AI Tutor, Auto-Quiz, and Executive Brief engines.
+            <p className="mt-1 text-sm text-[#57534e] dark:text-[#a4a096]">
+              Clear entitlements mapped to the tutor, auto-quiz, and executive brief engines.
             </p>
           </div>
           {isAuthenticated && (
             <Button variant="outline" size="sm" asChild>
-              <Link href="/billing">Open Billing Portal</Link>
+              <Link href="/billing">Open billing portal</Link>
             </Button>
           )}
         </div>
@@ -494,32 +486,32 @@ export function PricingPlansClient({
           tabIndex={0}
           role="region"
           aria-labelledby="plan-comparison-heading"
-          className="plan-comparison-region rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950"
+          className="plan-comparison-region rounded-xl border border-black/10 bg-[#fdfcf9] dark:border-white/10 dark:bg-[#1b1d20]"
         >
-          <table className="plan-comparison-table w-full text-left text-sm">
+          <table className="plan-comparison-table w-full text-left text-sm tabular-nums">
             <caption className="sr-only">
               Feature comparison across Tool School Starter, Builder Pro, and Staff Max plans
             </caption>
-            <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase tracking-wider text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+            <thead className="border-b border-black/10 bg-[#f2efe9] text-xs font-medium text-[#6f6a63] dark:border-white/10 dark:bg-[#101113] dark:text-[#848078]">
               <tr>
-                <th scope="col" className="px-5 py-3.5 font-semibold">
+                <th scope="col" className="px-5 py-3.5 font-medium">
                   Capability
                 </th>
-                <th scope="col" className="px-5 py-3.5 font-semibold">
+                <th scope="col" className="px-5 py-3.5 font-medium">
                   Starter
                 </th>
                 <th
                   scope="col"
-                  className="bg-indigo-50/70 px-5 py-3.5 font-semibold text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300"
+                  className="bg-[#1d4ed8]/[0.06] px-5 py-3.5 font-medium text-[#1d4ed8] dark:bg-[#60a5fa]/10 dark:text-[#93c5fd]"
                 >
                   Builder Pro
                 </th>
-                <th scope="col" className="px-5 py-3.5 font-semibold">
+                <th scope="col" className="px-5 py-3.5 font-medium">
                   Staff Max
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
+            <tbody className="divide-y divide-black/10 dark:divide-white/10">
               {groupedCategories.map((category) => (
                 comparisonRows
                   .filter((row) => row.category === category)
@@ -527,28 +519,28 @@ export function PricingPlansClient({
                     <tr key={row.feature}>
                       <th
                         scope="row"
-                        className="bg-white px-5 py-3.5 font-medium text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100"
+                        className="bg-[#fdfcf9] px-5 py-3.5 font-medium text-[#1a1917] dark:bg-[#1b1d20] dark:text-[#eceae4]"
                       >
                         <span className="block">{row.feature}</span>
-                        <span className="font-mono text-[10px] font-normal uppercase tracking-wide text-zinc-400">
+                        <span className="font-mono text-xs font-normal text-[#6f6a63] dark:text-[#848078]">
                           {row.category}
                         </span>
                       </th>
                       <td
                         data-plan="Starter"
-                        className="px-5 py-3.5 text-zinc-600 dark:text-zinc-400"
+                        className="px-5 py-3.5 text-[#57534e] dark:text-[#a4a096]"
                       >
                         {row.values.FREE}
                       </td>
                       <td
                         data-plan="Builder Pro"
-                        className="bg-indigo-50/35 px-5 py-3.5 font-medium text-indigo-950 dark:bg-indigo-500/5 dark:text-indigo-200"
+                        className="bg-[#1d4ed8]/[0.04] px-5 py-3.5 font-medium text-[#1a1917] dark:bg-[#60a5fa]/[0.06] dark:text-[#eceae4]"
                       >
                         {row.values.PRO}
                       </td>
                       <td
                         data-plan="Staff Max"
-                        className="px-5 py-3.5 font-medium text-zinc-900 dark:text-zinc-100"
+                        className="px-5 py-3.5 font-medium text-[#1a1917] dark:text-[#eceae4]"
                       >
                         {row.values.MAX}
                       </td>
@@ -560,22 +552,22 @@ export function PricingPlansClient({
         </div>
       </section>
 
-      <section className="space-y-6">
+      <section className="space-y-5">
         <div className="flex items-center gap-2">
-          <ShieldCheck className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-          <h2 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-            Frequently Asked Questions
+          <ShieldCheck className="h-4 w-4 text-[#1d4ed8] dark:text-[#60a5fa]" strokeWidth={1.5} />
+          <h2 className="font-display text-2xl font-normal tracking-[-0.02em] text-[#1a1917] dark:text-[#eceae4]">
+            Frequently asked questions
           </h2>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
           {FAQ_ITEMS.map((item, idx) => (
-            <MotionReveal key={item.q} delayMs={idx * 70} className="h-full">
-              <Card className="h-full transition-colors hover:border-indigo-300/70 dark:hover:border-indigo-500/40">
+            <MotionReveal key={item.q} delayMs={idx * 40} className="h-full">
+              <Card className="h-full">
                 <CardHeader>
-                  <CardTitle className="text-sm font-semibold">{item.q}</CardTitle>
+                  <CardTitle className="text-sm font-medium">{item.q}</CardTitle>
                 </CardHeader>
-                <CardContent className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                <CardContent className="text-sm leading-relaxed text-[#57534e] dark:text-[#a4a096]">
                   {item.a}
                 </CardContent>
               </Card>

@@ -30,7 +30,7 @@ import {
   Users,
   XCircle
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiClientFetch, ClientApiError } from '@/lib/api-client';
 import { formatDate, formatIdr } from '@/lib/format';
 import { AdminOpsExtraPanels } from './admin-ops-extra-panels';
@@ -122,44 +122,66 @@ export function AdminModerationClient() {
   const [showAllPending, setShowAllPending] = useState(true);
   const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
+  const [extraRefreshTick, setExtraRefreshTick] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setErrorMessage(null);
-    try {
-      const [labsRes, reviewsRes, funnelRes, usersRes, promosRes] = await Promise.all([
-        apiClientFetch<{ items: ModerationLabItem[] }>(
-          `/api/admin/moderation/labs?allPending=${showAllPending ? 'true' : 'false'}`
-        ),
-        apiClientFetch<{ items: ModerationReviewItem[] }>('/api/admin/moderation/reviews'),
-        apiClientFetch<FunnelResponse>('/api/admin/analytics/funnel?days=30'),
-        apiClientFetch<{ items: AdminUserRow[] }>(
-          `/api/admin/users${userSearch.trim() ? `?q=${encodeURIComponent(userSearch.trim())}` : ''}`
-        ),
-        apiClientFetch<{ items: AdminPromoRow[] }>('/api/admin/promos')
-      ]);
-      setLabs(labsRes.items);
-      setReviews(reviewsRes.items);
-      setFunnel(funnelRes);
-      setUsersList(usersRes.items);
-      setPromosList(promosRes.items);
-    } catch (error) {
-      setErrorMessage(
-        error instanceof ClientApiError
-          ? error.message
-          : 'Unable to load admin moderation queue.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [showAllPending, userSearch]);
+  const loadAll = useCallback(
+    async (options?: { refreshExtras?: boolean }) => {
+      setLoading(true);
+      setErrorMessage(null);
+      if (options?.refreshExtras) {
+        setExtraRefreshTick((prev) => prev + 1);
+      }
+      try {
+        const [labsRes, reviewsRes, funnelRes, usersRes, promosRes] = await Promise.all([
+          apiClientFetch<{ items: ModerationLabItem[] }>(
+            `/api/admin/moderation/labs?allPending=${showAllPending ? 'true' : 'false'}`
+          ),
+          apiClientFetch<{ items: ModerationReviewItem[] }>('/api/admin/moderation/reviews'),
+          apiClientFetch<FunnelResponse>('/api/admin/analytics/funnel?days=30'),
+          apiClientFetch<{ items: AdminUserRow[] }>('/api/admin/users'),
+          apiClientFetch<{ items: AdminPromoRow[] }>('/api/admin/promos')
+        ]);
+        setLabs(labsRes.items);
+        setReviews(reviewsRes.items);
+        setFunnel(funnelRes);
+        setUsersList(usersRes.items);
+        setPromosList(promosRes.items);
+      } catch (error) {
+        setErrorMessage(
+          error instanceof ClientApiError
+            ? error.message
+            : 'Unable to load admin moderation queue.'
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [showAllPending]
+  );
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const userSearchMountedRef = useRef(false);
+  useEffect(() => {
+    if (!userSearchMountedRef.current) {
+      userSearchMountedRef.current = true;
+      return;
+    }
+    const trimmed = userSearch.trim();
+    const timer = window.setTimeout(() => {
+      void apiClientFetch<{ items: AdminUserRow[] }>(
+        `/api/admin/users${trimmed ? `?q=${encodeURIComponent(trimmed)}` : ''}`
+      )
+        .then((res) => setUsersList(res.items))
+        .catch(() => undefined);
+    }, trimmed ? 250 : 0);
+    return () => window.clearTimeout(timer);
+  }, [userSearch]);
 
   async function handleOverrideLab(
     submissionId: string,
@@ -280,66 +302,66 @@ export function AdminModerationClient() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-lg border border-black/10 bg-[#f2efe9] p-1 no-scrollbar dark:border-white/10 dark:bg-[#101113]">
           <button
             type="button"
             onClick={() => setTab('labs')}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
               tab === 'labs'
-                ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
-                : 'text-zinc-600 dark:text-zinc-400'
+                ? 'bg-[#fdfcf9] text-[#1a1917] shadow-2xs dark:bg-[#24262b] dark:text-[#eceae4]'
+                : 'text-[#57534e] hover:text-[#1a1917] dark:text-[#a4a096] dark:hover:text-[#eceae4]'
             }`}
           >
-            <ShieldAlert className="h-3.5 w-3.5" />
+            <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.5} />
             Lab SLA &amp; Appeals ({labs.length})
           </button>
           <button
             type="button"
             onClick={() => setTab('reviews')}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
               tab === 'reviews'
-                ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
-                : 'text-zinc-600 dark:text-zinc-400'
+                ? 'bg-[#fdfcf9] text-[#1a1917] shadow-2xs dark:bg-[#24262b] dark:text-[#eceae4]'
+                : 'text-[#57534e] hover:text-[#1a1917] dark:text-[#a4a096] dark:hover:text-[#eceae4]'
             }`}
           >
-            <AlertTriangle className="h-3.5 w-3.5" />
-            Flagged Reviews ({reviews.length})
+            <AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.5} />
+            Flagged reviews ({reviews.length})
           </button>
           <button
             type="button"
             onClick={() => setTab('funnel')}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
               tab === 'funnel'
-                ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
-                : 'text-zinc-600 dark:text-zinc-400'
+                ? 'bg-[#fdfcf9] text-[#1a1917] shadow-2xs dark:bg-[#24262b] dark:text-[#eceae4]'
+                : 'text-[#57534e] hover:text-[#1a1917] dark:text-[#a4a096] dark:hover:text-[#eceae4]'
             }`}
           >
-            <BarChart3 className="h-3.5 w-3.5" />
-            30-Day Funnel
+            <BarChart3 className="h-3.5 w-3.5" strokeWidth={1.5} />
+            30-day funnel
           </button>
           <button
             type="button"
             onClick={() => setTab('users')}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
               tab === 'users'
-                ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
-                : 'text-zinc-600 dark:text-zinc-400'
+                ? 'bg-[#fdfcf9] text-[#1a1917] shadow-2xs dark:bg-[#24262b] dark:text-[#eceae4]'
+                : 'text-[#57534e] hover:text-[#1a1917] dark:text-[#a4a096] dark:hover:text-[#eceae4]'
             }`}
           >
-            <Users className="h-3.5 w-3.5" />
-            Users &amp; Roles ({usersList.length})
+            <Users className="h-3.5 w-3.5" strokeWidth={1.5} />
+            Users &amp; roles ({usersList.length})
           </button>
           <button
             type="button"
             onClick={() => setTab('promos')}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
               tab === 'promos'
-                ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
-                : 'text-zinc-600 dark:text-zinc-400'
+                ? 'bg-[#fdfcf9] text-[#1a1917] shadow-2xs dark:bg-[#24262b] dark:text-[#eceae4]'
+                : 'text-[#57534e] hover:text-[#1a1917] dark:text-[#a4a096] dark:hover:text-[#eceae4]'
             }`}
           >
-            <Tag className="h-3.5 w-3.5" />
-            Promo Codes ({promosList.length})
+            <Tag className="h-3.5 w-3.5" strokeWidth={1.5} />
+            Promo codes ({promosList.length})
           </button>
         </div>
 
@@ -353,7 +375,12 @@ export function AdminModerationClient() {
               {showAllPending ? 'Showing All Pending + Appeals' : 'Showing SLA Breaches + Appeals Only'}
             </Button>
           )}
-          <Button size="sm" variant="outline" onClick={() => void loadAll()} disabled={loading}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void loadAll({ refreshExtras: true })}
+            disabled={loading}
+          >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
@@ -558,43 +585,53 @@ export function AdminModerationClient() {
           </div>
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase tracking-wider text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-400">
+              <table className="w-full text-left text-sm tabular-nums">
+                <thead className="border-b border-black/10 bg-[#f2efe9] text-xs font-medium text-[#6f6a63] dark:border-white/10 dark:bg-[#101113] dark:text-[#848078]">
                   <tr>
                     <th className="px-4 py-3 font-medium">User</th>
-                    <th className="px-4 py-3 font-medium">Plan</th>
-                    <th className="px-4 py-3 font-medium">Role</th>
-                    <th className="px-4 py-3 text-right font-medium">Promote / Set Role</th>
+                    <th className="whitespace-nowrap px-4 py-3 font-medium">Plan</th>
+                    <th className="whitespace-nowrap px-4 py-3 font-medium">Role</th>
+                    <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Assign role</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                <tbody className="divide-y divide-black/10 dark:divide-white/10">
                   {usersList.map((u) => (
                     <tr key={u.id}>
                       <td className="px-4 py-3">
-                        <p className="font-medium text-zinc-900 dark:text-zinc-100">{u.name}</p>
-                        <p className="font-mono text-xs text-zinc-500">{u.email}</p>
+                        <p className="font-medium text-[#1a1917] dark:text-[#eceae4]">{u.name}</p>
+                        <p className="font-mono text-xs text-[#6f6a63] dark:text-[#848078]">{u.email}</p>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="whitespace-nowrap px-4 py-3">
                         <Badge variant="neutral">{u.planTier}</Badge>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="whitespace-nowrap px-4 py-3">
                         <Badge variant={u.role === 'ADMIN' ? 'danger' : u.role === 'CREATOR' ? 'accent' : 'neutral'}>
                           {u.role}
                         </Badge>
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex justify-end gap-1.5">
-                          {(['STUDENT', 'CREATOR', 'ADMIN'] as const).map((nextRole) => (
-                            <Button
-                              key={nextRole}
-                              size="sm"
-                              variant={u.role === nextRole ? 'primary' : 'outline'}
-                              disabled={busyId === u.id || u.role === nextRole}
-                              onClick={() => void handleUpdateUserRole(u.id, nextRole)}
-                            >
-                              {nextRole}
-                            </Button>
-                          ))}
+                      <td className="whitespace-nowrap px-4 py-3 text-right">
+                        <div className="inline-block w-36 text-left">
+                          <Select
+                            value={u.role}
+                            disabled={busyId === u.id}
+                            onValueChange={(value) => {
+                              if (
+                                (value === 'STUDENT' || value === 'CREATOR' || value === 'ADMIN') &&
+                                value !== u.role
+                              ) {
+                                void handleUpdateUserRole(u.id, value);
+                              }
+                            }}
+                          >
+                            <SelectTrigger aria-label={`Role for ${u.name}`} className="h-8 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="STUDENT">Student</SelectItem>
+                              <SelectItem value="CREATOR">Creator</SelectItem>
+                              <SelectItem value="ADMIN">Admin</SelectItem>
+                            </SelectContent>
+                          </Select>
                         </div>
                       </td>
                     </tr>
@@ -668,37 +705,37 @@ export function AdminModerationClient() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase tracking-wider text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-400">
+                <table className="w-full text-left text-sm tabular-nums">
+                  <thead className="border-b border-black/10 bg-[#f2efe9] text-xs font-medium text-[#6f6a63] dark:border-white/10 dark:bg-[#101113] dark:text-[#848078]">
                     <tr>
-                      <th className="px-4 py-3 font-medium">Code</th>
-                      <th className="px-4 py-3 font-medium">Discount</th>
-                      <th className="px-4 py-3 font-medium">Redemptions</th>
-                      <th className="px-4 py-3 font-medium">Status</th>
-                      <th className="px-4 py-3 text-right font-medium">Action</th>
+                      <th className="whitespace-nowrap px-4 py-3 font-medium">Code</th>
+                      <th className="whitespace-nowrap px-4 py-3 font-medium">Discount</th>
+                      <th className="whitespace-nowrap px-4 py-3 font-medium">Redemptions</th>
+                      <th className="whitespace-nowrap px-4 py-3 font-medium">Status</th>
+                      <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                  <tbody className="divide-y divide-black/10 dark:divide-white/10">
                     {promosList.map((promo) => (
                       <tr key={promo.id}>
-                        <td className="px-4 py-3 font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+                        <td className="whitespace-nowrap px-4 py-3 font-mono font-semibold text-[#1d4ed8] dark:text-[#60a5fa]">
                           {promo.code}
                         </td>
-                        <td className="px-4 py-3 font-mono text-xs">
+                        <td className="whitespace-nowrap px-4 py-3 font-mono text-xs">
                           {promo.discountType === 'PERCENT'
                             ? `${promo.discountValue}%`
                             : formatIdr(promo.discountValue)}
                         </td>
-                        <td className="px-4 py-3 font-mono text-xs text-zinc-500">
+                        <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-[#6f6a63] dark:text-[#848078]">
                           {promo.usedCount}
                           {promo.maxUses !== null ? ` / ${promo.maxUses}` : ' / ∞'}
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="whitespace-nowrap px-4 py-3">
                           <Badge variant={promo.isActive ? 'success' : 'neutral'}>
                             {promo.isActive ? 'Active' : 'Inactive'}
                           </Badge>
                         </td>
-                        <td className="px-4 py-3 text-right">
+                        <td className="whitespace-nowrap px-4 py-3 text-right">
                           <Button
                             size="sm"
                             variant="outline"
@@ -718,7 +755,7 @@ export function AdminModerationClient() {
         </div>
       )}
 
-      <AdminOpsExtraPanels />
+      <AdminOpsExtraPanels refreshTick={extraRefreshTick} />
     </div>
   );
 }

@@ -161,6 +161,21 @@ describe('explainQuizConcept tool', () => {
     expect(submittedResult.antiCheatActive).toBe(false);
     expect(submittedResult.guidanceConstraint).toBeNull();
   });
+
+  it('treats an empty chapterId string as unset instead of failing validation', async () => {
+    const db = createMockDb({});
+    const result = await executeExplainQuizConcept(
+      {
+        db,
+        userId: '99999999-9999-4999-8999-999999999999',
+        courseId: '88888888-8888-4888-8888-888888888888',
+        activeChapterId: '77777777-7777-4777-8777-777777777777'
+      },
+      { conceptQuery: 'chunking strategies', chapterId: '' }
+    );
+
+    expect(result.antiCheatActive).toBe(false);
+  });
 });
 
 describe('generatePracticeChallenge tool', () => {

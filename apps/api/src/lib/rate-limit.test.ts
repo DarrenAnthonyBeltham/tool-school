@@ -208,12 +208,17 @@ describe('Monthly AI quota metering', () => {
 });
 
 describe('Unified fixed-window rate limiter and IP extraction', () => {
-  it('extracts client IP from X-Forwarded-For or X-Real-IP and enforces window limit', async () => {
-    const headers = new Headers({
+  it('extracts client IP from X-Real-IP or right-most X-Forwarded-For hop and enforces window limit', async () => {
+    const withRealIp = new Headers({
       'x-forwarded-for': '203.0.113.42, 10.0.0.1',
       'x-real-ip': '10.0.0.2'
     });
-    expect(extractClientIp(headers)).toBe('203.0.113.42');
+    expect(extractClientIp(withRealIp)).toBe('10.0.0.2');
+
+    const withXffOnly = new Headers({
+      'x-forwarded-for': '203.0.113.42, 198.51.100.77'
+    });
+    expect(extractClientIp(withXffOnly)).toBe('198.51.100.77');
     expect(extractClientIp(new Headers())).toBe('local');
 
     const bucketKey = `ts:test:fixed:${Date.now()}`;

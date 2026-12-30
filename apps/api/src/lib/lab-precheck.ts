@@ -1,5 +1,13 @@
 import type { LabPrecheckReport } from '@tool-school/shared';
+import { env } from '../env';
 import { fetchWithTimeout } from './http-client';
+
+function isSafeGithubSegment(segment: string): boolean {
+  if (!segment || segment === '.' || segment === '..' || segment.length > 100) {
+    return false;
+  }
+  return /^[A-Za-z0-9_.-]+$/.test(segment);
+}
 
 export function parseGithubRepoUrl(
   rawUrl: string
@@ -19,7 +27,7 @@ export function parseGithubRepoUrl(
     }
     const owner = segments[0]!;
     const repo = segments[1]!.replace(/\.git$/i, '');
-    if (!/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repo)) {
+    if (!isSafeGithubSegment(owner) || !isSafeGithubSegment(repo)) {
       return null;
     }
     return { owner, repo };
@@ -55,13 +63,33 @@ export async function runGithubLabPrecheck(
 
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
-    'User-Agent': 'Tool-School-Lab-Precheck/1.0'
+    'User-Agent': 'Tool-School-Lab-Precheck/1.0',
+    ...(env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {})
   };
   const base = `https://api.github.com/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}`;
 
   try {
     const repoRes = await fetchWithTimeout(base, { headers }, 8_000);
     if (!repoRes.ok) {
+      const remaining = repoRes.headers.get('x-ratelimit-remaining');
+      const isRateLimited =
+        repoRes.status === 429 || (repoRes.status === 403 && remaining === '0');
+      if (isRateLimited) {
+        return {
+          checkedAt,
+          provider: 'github',
+          repoReachable: false,
+          defaultBranch: null,
+          hasReadme: false,
+          pushedAt: null,
+          stars: null,
+          ciConclusion: null,
+          signals: [
+            `GitHub API rate limit reached (HTTP ${repoRes.status}); manual inspection required.`
+          ],
+          recommendedVerdict: 'NEEDS_ATTENTION'
+        };
+      }
       return {
         checkedAt,
         provider: 'github',

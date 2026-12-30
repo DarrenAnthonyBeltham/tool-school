@@ -8,6 +8,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../lib/db';
+import { withDbRetry } from '../lib/db-retry';
 import { getPaymentProvider } from '../lib/payments';
 import { invalidateUserBillingCaches } from '../lib/redis';
 import { parseQueryParams } from '../lib/validation';
@@ -67,79 +68,97 @@ webhookRoutes.post('/payment', async (c) => {
   let affectedUserId: string | null = null;
   let affectedCourseId: string | null = null;
   let settlementResult: SettleOrderResult | null = null;
+  let insertedThisRun = false;
 
-  await db.transaction(async (tx) => {
-    const insertedEvent = await tx
-      .insert(webhookEvents)
-      .values({
-        provider: verified.provider,
-        eventId: verified.eventId,
-        eventType: verified.eventType,
-        payloadJson: verified.rawPayload
-      })
-      .onConflictDoNothing({ target: webhookEvents.eventId })
-      .returning({ id: webhookEvents.id });
+  await withDbRetry(
+    () => {
+      affectedUserId = null;
+      affectedCourseId = null;
+      settlementResult = null;
+      insertedThisRun = false;
 
-    if (!insertedEvent[0]) {
-      return;
-    }
-
-    const orderRows = await tx
-      .select()
-      .from(orders)
-      .where(eq(orders.id, verified.orderId))
-      .limit(1);
-
-    const order = orderRows[0];
-    if (!order) {
-      throw new AppError('NOT_FOUND', 404, `Order ${verified.orderId} not found`);
-    }
-
-    affectedUserId = order.userId;
-    affectedCourseId = order.courseId;
-
-    if (verified.outcome === 'REFUNDED') {
-      await refundOrderInTx(tx, {
-        order,
-        providerRef: verified.providerRef
-      });
-      return;
-    }
-
-    if (order.status !== 'PENDING') {
-      return;
-    }
-
-    if (verified.outcome === 'PAID') {
-      if (
-        verified.grossAmountIdr !== undefined &&
-        Math.abs(verified.grossAmountIdr - order.amountIdr) > 0.001
-      ) {
-        c.get('logger').warn(
-          {
+      return db.transaction(async (tx) => {
+        const insertedEvent = await tx
+          .insert(webhookEvents)
+          .values({
+            provider: verified.provider,
             eventId: verified.eventId,
-            orderId: order.id,
-            expectedAmountIdr: order.amountIdr,
-            receivedAmountIdr: verified.grossAmountIdr
-          },
-          'webhook_gross_amount_mismatch'
-        );
-      }
+            eventType: verified.eventType,
+            payloadJson: verified.rawPayload
+          })
+          .onConflictDoNothing({ target: webhookEvents.eventId })
+          .returning({ id: webhookEvents.id });
 
-      settlementResult = await settlePendingOrderInTx(tx, {
-        order,
-        providerRef: verified.providerRef,
-        expectedGrossAmountIdr: verified.grossAmountIdr
+        if (!insertedEvent[0]) {
+          return;
+        }
+        insertedThisRun = true;
+
+        const orderRows = await tx
+          .select()
+          .from(orders)
+          .where(eq(orders.id, verified.orderId))
+          .for('update')
+          .limit(1);
+
+        const order = orderRows[0];
+        if (!order) {
+          throw new AppError('NOT_FOUND', 404, `Order ${verified.orderId} not found`);
+        }
+
+        affectedUserId = order.userId;
+        affectedCourseId = order.courseId;
+
+        if (verified.outcome === 'REFUNDED') {
+          await refundOrderInTx(tx, {
+            order,
+            providerRef: verified.providerRef
+          });
+          return;
+        }
+
+        if (order.status !== 'PENDING') {
+          return;
+        }
+
+        if (verified.outcome === 'PAID') {
+          if (
+            verified.grossAmountIdr !== undefined &&
+            Math.abs(verified.grossAmountIdr - order.amountIdr) > 0.001
+          ) {
+            c.get('logger').warn(
+              {
+                eventId: verified.eventId,
+                orderId: order.id,
+                expectedAmountIdr: order.amountIdr,
+                receivedAmountIdr: verified.grossAmountIdr
+              },
+              'webhook_gross_amount_mismatch'
+            );
+            throw new AppError(
+              'VALIDATION_ERROR',
+              400,
+              `Webhook gross amount (${verified.grossAmountIdr}) does not match order amount (${order.amountIdr})`
+            );
+          }
+
+          settlementResult = await settlePendingOrderInTx(tx, {
+            order,
+            providerRef: verified.providerRef,
+            expectedGrossAmountIdr: verified.grossAmountIdr
+          });
+        } else if (verified.outcome === 'FAILED' || verified.outcome === 'EXPIRED') {
+          await failOrExpirePendingOrderInTx(tx, {
+            orderId: order.id,
+            nextStatus: verified.outcome,
+            providerRef: verified.providerRef,
+            refundPromoUsage: true
+          });
+        }
       });
-    } else if (verified.outcome === 'FAILED' || verified.outcome === 'EXPIRED') {
-      await failOrExpirePendingOrderInTx(tx, {
-        orderId: order.id,
-        nextStatus: verified.outcome,
-        providerRef: verified.providerRef,
-        refundPromoUsage: true
-      });
-    }
-  });
+    },
+    { operation: 'webhook_payment_settlement' }
+  );
 
   if (settlementResult) {
     await runPostSettlementSideEffects(settlementResult);
@@ -151,7 +170,8 @@ webhookRoutes.post('/payment', async (c) => {
     {
       eventId: verified.eventId,
       orderId: verified.orderId,
-      outcome: verified.outcome
+      outcome: verified.outcome,
+      duplicate: !insertedThisRun
     },
     'webhook_event_processed'
   );
@@ -159,7 +179,7 @@ webhookRoutes.post('/payment', async (c) => {
   return c.json(
     {
       received: true,
-      duplicate: false,
+      duplicate: !insertedThisRun,
       eventId: verified.eventId,
       outcome: verified.outcome
     },

@@ -17,13 +17,19 @@ const envSchema = z.object({
   EMBED_WORKER: booleanStringSchema.default(false),
   REQUIRE_WORKER_HEARTBEAT: booleanStringSchema.default(false),
   NEXT_PUBLIC_APP_URL: z.string().url().default('http://localhost:3000'),
+  INTERNAL_WEB_URL: z.string().url().optional(),
+  CORS_ALLOWED_ORIGINS: z.string().optional(),
+  TRUST_CLOUDFLARE_IP_HEADER: booleanStringSchema.default(false),
+  GITHUB_TOKEN: z.string().min(1).optional(),
+  API_GLOBAL_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(30).max(5000).default(240),
+  API_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(5000).max(120000).default(30000),
   REVALIDATE_SECRET: z.string().min(16).default('dev-revalidate-secret-change-me'),
   RAG_REINDEX_SECRET: z.string().min(16).optional(),
   DATABASE_URL: z.string().min(1),
   DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(15),
   DB_QUERY_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(20000),
   DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(15000),
-  DB_SSL_REJECT_UNAUTHORIZED: booleanStringSchema.default(false),
+  DB_SSL_REJECT_UNAUTHORIZED: booleanStringSchema.optional(),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
   BETTER_AUTH_SECRET: z.string().min(16),
   SIGNED_TOKEN_SECRET: z.string().min(32).optional(),
@@ -31,6 +37,7 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   S3_ENDPOINT: z.string().url().default('http://localhost:9000'),
+  S3_PUBLIC_ENDPOINT: z.string().url().optional(),
   S3_REGION: z.string().min(1).default('auto'),
   S3_BUCKET: z.string().min(1).default('tool-school-assets'),
   S3_ACCESS_KEY_ID: z.string().min(1).default('minioadmin'),
@@ -151,11 +158,28 @@ const envSchema = z.object({
     });
   }
 
-  if (data.MIDTRANS_IS_PRODUCTION && /replace-me/i.test(data.MIDTRANS_SERVER_KEY)) {
+  if (
+    !data.SIGNED_TOKEN_SECRET ||
+    data.SIGNED_TOKEN_SECRET.length < 32 ||
+    /dev-|replace-me|change-me/i.test(data.SIGNED_TOKEN_SECRET)
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['SIGNED_TOKEN_SECRET'],
+      message:
+        'SIGNED_TOKEN_SECRET must be set to at least 32 characters without placeholder values in production'
+    });
+  }
+
+  if (
+    data.PAYMENT_PROVIDER === 'MIDTRANS' &&
+    /replace-me|placeholder/i.test(data.MIDTRANS_SERVER_KEY)
+  ) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['MIDTRANS_SERVER_KEY'],
-      message: 'MIDTRANS_SERVER_KEY must be configured when MIDTRANS_IS_PRODUCTION is true'
+      message:
+        'MIDTRANS_SERVER_KEY must be configured with a real key in production when PAYMENT_PROVIDER is MIDTRANS'
     });
   }
 
@@ -193,3 +217,28 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): ApiEnv {
 }
 
 export const env = loadEnv();
+
+export function resolveDbSslRejectUnauthorized(
+  config: Pick<ApiEnv, 'NODE_ENV' | 'DB_SSL_REJECT_UNAUTHORIZED'> = env
+): boolean {
+  if (config.DB_SSL_REJECT_UNAUTHORIZED !== undefined) {
+    return config.DB_SSL_REJECT_UNAUTHORIZED;
+  }
+  return config.NODE_ENV === 'production';
+}
+
+export function resolveAllowedCorsOrigins(
+  config: Pick<ApiEnv, 'NEXT_PUBLIC_APP_URL' | 'CORS_ALLOWED_ORIGINS'> = env
+): string[] {
+  const origins = new Set<string>();
+  origins.add(config.NEXT_PUBLIC_APP_URL.replace(/\/+$/, ''));
+  if (config.CORS_ALLOWED_ORIGINS) {
+    for (const raw of config.CORS_ALLOWED_ORIGINS.split(',')) {
+      const cleaned = raw.trim().replace(/\/+$/, '');
+      if (cleaned) {
+        origins.add(cleaned);
+      }
+    }
+  }
+  return Array.from(origins);
+}

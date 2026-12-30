@@ -8,13 +8,13 @@ export function HeaderNavLinks({ user }: { user: SessionUser | null }) {
   const pathname = usePathname();
 
   const items: Array<{ href: string; label: string }> = [
-    { href: '/courses', label: 'Courses' },
+    { href: '/courses', label: 'Playbooks' },
     { href: '/showcase', label: 'Showcase' },
     { href: '/pricing', label: 'Pricing' }
   ];
 
   if (user) {
-    items.push({ href: '/learn', label: 'My Learning' });
+    items.push({ href: '/learn', label: 'My learning' });
     items.push({ href: '/billing', label: 'Billing' });
     if (user.role === 'STUDENT') {
       items.push({ href: '/studio', label: 'Teach' });
@@ -34,10 +34,10 @@ export function HeaderNavLinks({ user }: { user: SessionUser | null }) {
             key={item.href}
             href={item.href}
             aria-current={isActive ? 'page' : undefined}
-            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors duration-150 ${
               isActive
-                ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300'
-                : 'text-zinc-600 hover:bg-zinc-100/80 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/70 dark:hover:text-zinc-100'
+                ? 'bg-[#efeae0] text-[#1a1917] dark:bg-[#24262b] dark:text-[#eceae4] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                : 'text-[#57534e] hover:bg-[#efeae0]/60 hover:text-[#1a1917] dark:text-[#a4a096] dark:hover:bg-[#24262b]/60 dark:hover:text-[#eceae4]'
             }`}
           >
             {item.label}

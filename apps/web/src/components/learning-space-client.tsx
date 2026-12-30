@@ -19,11 +19,13 @@ import {
   Clock,
   Code2,
   FileDown,
+  Keyboard,
   Layers,
+  List,
   Loader2,
   Lock,
+  MessageSquareText,
   PanelLeft,
-  Sparkles,
   Wrench,
   X
 } from 'lucide-react';
@@ -44,7 +46,8 @@ import {
   ARCHITECTURE_VISIBLE_NODE_IDS,
   SYSTEM_ARCHITECTURE_MODULE_ID
 } from './interactive-architecture-panel';
-import { MarkdownRenderer } from './markdown-renderer';
+import { extractMarkdownHeadings, MarkdownRenderer } from './markdown-renderer';
+import { useToast } from './toast-provider';
 
 const InteractiveArchitecturePanel = dynamic(
   () =>
@@ -129,6 +132,8 @@ export function LearningSpaceClient({
   isAuthenticated: boolean;
 }) {
   const readerTopRef = useRef<HTMLDivElement | null>(null);
+  const { toast } = useToast();
+  const [readScrollPercent, setReadScrollPercent] = useState(0);
   const [chapters, setChapters] = useState<LearnChapterItem[]>(workspace.chapters);
   const [labs, setLabs] = useState<CourseLabItem[]>(workspace.labs ?? []);
   const [certificate, setCertificate] = useState<CertificateSummary | null>(
@@ -174,6 +179,8 @@ export function LearningSpaceClient({
   useEffect(() => {
     if (window.innerWidth >= 1024) {
       setIsSidebarOpen(true);
+    }
+    if (window.innerWidth >= 1280) {
       setIsTutorOpen(true);
     }
   }, []);
@@ -270,6 +277,10 @@ export function LearningSpaceClient({
   const estimatedReadMinutes = activeChapter?.contentMd
     ? Math.max(1, Math.round(activeChapter.contentMd.trim().split(/\s+/).length / 220))
     : null;
+  const chapterHeadings = useMemo(
+    () => (activeChapter?.contentMd ? extractMarkdownHeadings(activeChapter.contentMd) : []),
+    [activeChapter?.contentMd]
+  );
   const progressPercent =
     chapters.length === 0 ? 0 : Math.round((completedCount / chapters.length) * 100);
   const passedLabCount = labs.filter((item) => item.submission?.status === 'PASSED').length;
@@ -335,6 +346,13 @@ export function LearningSpaceClient({
           courseSlug: workspace.course.slug,
           metadata: { chapterId: chapter.id }
         });
+        toast({
+          title: 'Chapter marked complete',
+          description: chapter.title,
+          variant: 'success'
+        });
+      } else {
+        toast({ title: 'Chapter unmarked', durationMs: 2000 });
       }
     } catch (error) {
       setChapters((prev) =>
@@ -400,6 +418,11 @@ export function LearningSpaceClient({
           body: JSON.stringify({ isBookmarked: nextBookmarked })
         }
       );
+      toast({
+        title: nextBookmarked ? 'Saved to bookmarks' : 'Removed from bookmarks',
+        variant: nextBookmarked ? 'success' : 'default',
+        durationMs: 2000
+      });
     } catch (error) {
       setChapters((prev) =>
         prev.map((item) =>
@@ -444,6 +467,12 @@ export function LearningSpaceClient({
         }
       );
       setCertificate(response.certificate);
+      toast({
+        title: 'Verified certificate issued!',
+        description: `Credential code: ${response.certificate.certificateCode}`,
+        variant: 'success',
+        durationMs: 4500
+      });
       trackAnalyticsEvent({
         eventName: 'cert_claim',
         courseId: workspace.course.id,
@@ -461,32 +490,117 @@ export function LearningSpaceClient({
     }
   }
 
+  useEffect(() => {
+    setReadScrollPercent(0);
+    const scrollContainer = readerTopRef.current;
+    if (!scrollContainer) {
+      return;
+    }
+    const updateProgress = () => {
+      const containerMax = scrollContainer.scrollHeight - scrollContainer.clientHeight;
+      if (containerMax > 20) {
+        const pct = Math.min(100, Math.max(0, Math.round((scrollContainer.scrollTop / containerMax) * 100)));
+        setReadScrollPercent(pct);
+        return;
+      }
+      const docEl = document.documentElement;
+      const winMax = docEl.scrollHeight - window.innerHeight;
+      if (winMax > 20) {
+        setReadScrollPercent(Math.min(100, Math.max(0, Math.round((window.scrollY / winMax) * 100))));
+      }
+    };
+    updateProgress();
+    scrollContainer.addEventListener('scroll', updateProgress, { passive: true });
+    window.addEventListener('scroll', updateProgress, { passive: true });
+    return () => {
+      scrollContainer.removeEventListener('scroll', updateProgress);
+      window.removeEventListener('scroll', updateProgress);
+    };
+  }, [activeChapterId, activeView]);
+
+  const keydownHandlerRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  keydownHandlerRef.current = (event: KeyboardEvent) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) {
+      return;
+    }
+    if (document.querySelector('[role="dialog"], dialog[open]')) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    const key = event.key.toLowerCase();
+    if (key === '[' && previousChapter) {
+      event.preventDefault();
+      selectChapter(previousChapter);
+      readerTopRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (key === ']' && nextChapter) {
+      event.preventDefault();
+      selectChapter(nextChapter);
+      readerTopRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (key === 't') {
+      event.preventDefault();
+      setIsTutorOpen((prev) => !prev);
+    } else if (key === 's') {
+      event.preventDefault();
+      setIsSidebarOpen((prev) => !prev);
+    } else if (key === 'b' && isAuthenticated && activeChapter?.canRead) {
+      event.preventDefault();
+      void handleToggleBookmark(activeChapter);
+    }
+  };
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => keydownHandlerRef.current(event);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
+
   return (
     <div className="flex min-h-[calc(100vh-3.5rem)] flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-950">
-        <div className="flex items-center gap-3">
+      <div className="sticky top-14 z-20 flex items-center justify-between gap-2 border-b border-black/10 bg-[#f8f6f1]/95 px-3 py-2 backdrop-blur-md sm:px-4 sm:py-2.5 dark:border-white/10 dark:bg-[#151618]/95">
+        {activeView === 'chapters' && activeChapter?.canRead && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-black/5 dark:bg-white/8"
+          >
+            <div
+              className="h-full w-full origin-left bg-[#1d4ed8] transition-transform duration-150 ease-out dark:bg-[#60a5fa]"
+              style={{ transform: `scaleX(${readScrollPercent / 100})` }}
+            />
+          </div>
+        )}
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Button
             type="button"
             variant="ghost"
             size="icon"
             aria-label="Toggle chapter sidebar"
+            className="shrink-0"
             onClick={() => setIsSidebarOpen((prev) => !prev)}
           >
-            <PanelLeft className="h-4 w-4" />
+            <PanelLeft className="h-4 w-4" strokeWidth={1.5} />
           </Button>
-          <div>
+          <div className="min-w-0">
             <Link
               href={`/courses/${workspace.course.slug}`}
-              className="text-sm font-semibold text-zinc-900 hover:text-indigo-600 dark:text-zinc-100 dark:hover:text-indigo-400"
+              className="block truncate text-sm font-medium text-[#1a1917] transition-colors hover:text-[#1d4ed8] dark:text-[#eceae4] dark:hover:text-[#93c5fd]"
             >
               {workspace.course.title}
             </Link>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-[11px] text-zinc-500">
+            <div className="hidden items-center gap-2 sm:flex">
+              <span className="font-mono text-xs text-[#6f6a63] tabular-nums dark:text-[#848078]">
                 {completedCount}/{chapters.length} chapters ({progressPercent}%)
               </span>
               {labs.length > 0 && (
-                <span className="font-mono text-[11px] text-indigo-600 dark:text-indigo-400">
+                <span className="font-mono text-xs text-[#1d4ed8] tabular-nums dark:text-[#93c5fd]">
                   · {passedLabCount}/{labs.length} labs
                 </span>
               )}
@@ -494,36 +608,39 @@ export function LearningSpaceClient({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {labs.length > 0 && (
             <div
               role="group"
               aria-label="Workspace view"
-              className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
+              className="inline-flex rounded-lg border border-black/10 bg-[#f2efe9] p-0.5 dark:border-white/10 dark:bg-[#101113]"
             >
               <button
                 type="button"
                 onClick={() => setActiveView('chapters')}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors sm:px-2.5 ${
                   activeView === 'chapters'
-                    ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50'
-                    : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400'
+                    ? 'bg-[#fdfcf9] text-[#1a1917] shadow-[0_1px_2px_rgba(26,25,23,0.06)] dark:bg-[#24262b] dark:text-[#eceae4]'
+                    : 'text-[#6f6a63] hover:text-[#1a1917] dark:text-[#848078] dark:hover:text-[#eceae4]'
                 }`}
               >
-                <BookOpen className="h-3.5 w-3.5" />
-                Chapters
+                <BookOpen className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span className="hidden sm:inline">Chapters</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveView('labs')}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium tabular-nums transition-colors sm:px-2.5 ${
                   activeView === 'labs'
-                    ? 'bg-white text-indigo-700 shadow-xs dark:bg-zinc-800 dark:text-indigo-300'
-                    : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400'
+                    ? 'bg-[#fdfcf9] text-[#1d4ed8] shadow-[0_1px_2px_rgba(26,25,23,0.06)] dark:bg-[#24262b] dark:text-[#93c5fd]'
+                    : 'text-[#6f6a63] hover:text-[#1a1917] dark:text-[#848078] dark:hover:text-[#eceae4]'
                 }`}
               >
-                <Wrench className="h-3.5 w-3.5" />
-                Projects &amp; Labs ({passedLabCount}/{labs.length})
+                <Wrench className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span className="sm:hidden">Labs</span>
+                <span className="hidden sm:inline">
+                  Labs ({passedLabCount}/{labs.length})
+                </span>
               </button>
             </div>
           )}
@@ -534,8 +651,8 @@ export function LearningSpaceClient({
             size="sm"
             onClick={() => setIsTutorOpen((prev) => !prev)}
           >
-            <Sparkles className="h-3.5 w-3.5" />
-            AI Tutor
+            <MessageSquareText className="h-4 w-4" strokeWidth={1.5} />
+            <span className="hidden sm:inline">Tutor</span>
           </Button>
         </div>
       </div>
@@ -545,63 +662,63 @@ export function LearningSpaceClient({
           <>
             <div
               onClick={() => setIsSidebarOpen(false)}
-              className="fixed inset-0 top-14 z-20 bg-black/40 lg:hidden"
+              className="fixed inset-0 top-14 z-20 bg-[#101113]/45 lg:hidden"
             />
-            <aside className="fixed inset-y-14 left-0 z-30 w-72 shrink-0 overflow-y-auto border-r border-zinc-200 bg-white p-4 shadow-xl lg:static lg:z-auto lg:shadow-none dark:border-zinc-800 dark:bg-zinc-950">
+            <aside className="fixed top-14 bottom-0 left-0 z-30 w-72 shrink-0 overflow-y-auto border-r border-black/10 bg-[#f2efe9] p-4 shadow-[0_8px_24px_rgba(26,25,23,0.12)] lg:static lg:z-auto lg:shadow-none dark:border-white/10 dark:bg-[#101113]">
               <div className="mb-3 flex items-center justify-between lg:hidden">
-                <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                  Course Outline
+                <span className="text-xs font-medium text-[#6f6a63] dark:text-[#848078]">
+                  Course outline
                 </span>
                 <button
                   type="button"
                   aria-label="Close sidebar"
                   onClick={() => setIsSidebarOpen(false)}
-                  className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                  className="cursor-pointer rounded-md p-1 text-[#6f6a63] hover:bg-[#efeae0] hover:text-[#1a1917] dark:text-[#848078] dark:hover:bg-[#24262b] dark:hover:text-[#eceae4]"
                 >
-                  <X className="h-4 w-4" />
+                  <X className="h-4 w-4" strokeWidth={1.5} />
                 </button>
               </div>
             <div className="mb-4">
-              <div className="mb-1.5 flex items-center justify-between text-xs text-zinc-500">
-                <span>Course Progress</span>
-                <span className="font-mono">{progressPercent}%</span>
+              <div className="mb-1.5 flex items-center justify-between text-xs text-[#6f6a63] dark:text-[#848078]">
+                <span>Course progress</span>
+                <span className="font-mono tabular-nums">{progressPercent}%</span>
               </div>
               <Progress value={progressPercent} />
             </div>
 
             {certificate ? (
-              <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-500/30 dark:bg-emerald-500/10">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                  <Award className="h-4 w-4" />
-                  Certificate Earned
+              <div className="mb-4 rounded-xl border border-[#15803d]/25 bg-[#eef7f0] p-3 dark:border-[#4ade80]/25 dark:bg-[#4ade80]/10">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-[#15803d] dark:text-[#86efac]">
+                  <Award className="h-4 w-4" strokeWidth={1.5} />
+                  Certificate earned
                 </p>
-                <p className="mt-1 font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
+                <p className="mt-1 font-mono text-xs text-[#15803d] tabular-nums dark:text-[#4ade80]">
                   {certificate.certificateCode}
                 </p>
                 <Button size="sm" variant="outline" className="mt-2.5 w-full" asChild>
                   <Link href={`/certificates/${certificate.certificateCode}`}>
-                    View &amp; Download PDF
+                    View and download PDF
                   </Link>
                 </Button>
               </div>
             ) : canClaimCertificate ? (
-              <div className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 dark:border-indigo-500/30 dark:bg-indigo-500/10">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-indigo-900 dark:text-indigo-200">
-                  <Award className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                  Ready for Certificate
+              <div className="mb-4 rounded-xl border border-[#1d4ed8]/25 bg-[#fdfcf9] p-3 dark:border-[#60a5fa]/30 dark:bg-[#1b1d20]">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-[#1a1917] dark:text-[#eceae4]">
+                  <Award className="h-4 w-4 text-[#1d4ed8] dark:text-[#60a5fa]" strokeWidth={1.5} />
+                  Ready for certificate
                 </p>
-                <p className="mt-1 text-[11px] text-indigo-800/80 dark:text-indigo-300">
-                  All chapters{labs.length > 0 ? ` and ${labs.length} verified lab(s)` : ''} completed! Issue your verifiable Tool School credential.
+                <p className="mt-1 text-xs text-[#57534e] dark:text-[#a4a096]">
+                  All chapters{labs.length > 0 ? ` and ${labs.length} verified lab(s)` : ''} completed. Issue your verifiable Tool School credential.
                 </p>
-                <label className="mt-2.5 flex cursor-pointer items-start gap-2 text-[11px] leading-snug text-indigo-900/90 dark:text-indigo-200">
+                <label className="mt-2.5 flex cursor-pointer items-start gap-2 text-xs leading-snug text-[#57534e] dark:text-[#a4a096]">
                   <input
                     type="checkbox"
                     checked={claimIsPublic}
                     onChange={(event) => setClaimIsPublic(event.target.checked)}
-                    className="mt-0.5 h-3.5 w-3.5 rounded border-indigo-300 accent-indigo-600"
+                    className="mt-0.5 h-3.5 w-3.5 rounded border-black/20 accent-[#1d4ed8]"
                   />
                   <span>
-                    Make publicly verifiable by code (anyone with the code can verify &amp; download the PDF; toggle privacy anytime).
+                    Make publicly verifiable by code (toggle privacy anytime).
                   </span>
                 </label>
                 <Button
@@ -613,11 +730,11 @@ export function LearningSpaceClient({
                 >
                   {claimingCert ? (
                     <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Issuing...
+                      <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
+                      Issuing
                     </>
                   ) : (
-                    'Claim Certificate'
+                    'Claim certificate'
                   )}
                 </Button>
               </div>
@@ -625,13 +742,13 @@ export function LearningSpaceClient({
               workspace.hasActiveEnrollment &&
               chaptersComplete &&
               !labsComplete ? (
-              <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-500/30 dark:bg-amber-500/10">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
-                  <Wrench className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                  Lab Verification Required
+              <div className="mb-4 rounded-xl border border-[#b45309]/25 bg-[#fef8eb] p-3 dark:border-[#f59e0b]/25 dark:bg-[#f59e0b]/10">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-[#92400e] dark:text-[#fcd34d]">
+                  <Wrench className="h-4 w-4" strokeWidth={1.5} />
+                  Lab verification required
                 </p>
-                <p className="mt-1 text-[11px] text-amber-800/90 dark:text-amber-300">
-                  Chapters done! Pass creator review on {labs.length - passedLabCount} more lab(s) ({passedLabCount}/{labs.length} verified) to unlock your certificate.
+                <p className="mt-1 text-xs text-[#92400e]/90 dark:text-[#fcd34d]/90">
+                  Chapters completed. Pass review on {labs.length - passedLabCount} remaining lab(s) ({passedLabCount}/{labs.length} verified) to issue your certificate.
                 </p>
                 <Button
                   type="button"
@@ -911,6 +1028,43 @@ export function LearningSpaceClient({
                 <InteractiveCodeSandbox onClose={() => setShowSandbox(false)} />
               )}
 
+              {chapterHeadings.length >= 2 && (
+                <nav
+                  aria-label="Chapter sections"
+                  className="mb-6 rounded-xl border border-black/10 bg-[#f2efe9]/70 px-3.5 py-3 dark:border-white/10 dark:bg-[#1b1d20]"
+                >
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6f6a63] dark:text-[#848078]">
+                      <List className="h-4 w-4 text-[#1d4ed8] dark:text-[#60a5fa]" strokeWidth={1.5} />
+                      On this page
+                    </span>
+                    <span className="hidden items-center gap-1.5 font-mono text-xs text-[#6f6a63] sm:inline-flex dark:text-[#848078]">
+                      <Keyboard className="h-4 w-4" strokeWidth={1.5} />
+                      [ ] Prev/Next · T Tutor · S Sidebar · B Bookmark
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {chapterHeadings.map((heading, idx) => (
+                      <button
+                        key={`${heading.id}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          const el = document.getElementById(heading.id);
+                          el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                        className={`cursor-pointer rounded-md border px-2.5 py-1 text-xs transition-colors ${
+                          heading.level === 2
+                            ? 'border-black/10 bg-[#fdfcf9] font-medium text-[#1a1917] hover:border-black/22 hover:text-[#1d4ed8] dark:border-white/10 dark:bg-[#151618] dark:text-[#eceae4] dark:hover:border-white/22 dark:hover:text-[#93c5fd]'
+                            : 'border-transparent bg-[#efeae0]/80 text-[#57534e] hover:text-[#1a1917] dark:bg-[#24262b] dark:text-[#a4a096] dark:hover:text-[#eceae4]'
+                        }`}
+                      >
+                        {heading.text}
+                      </button>
+                    ))}
+                  </div>
+                </nav>
+              )}
+
               <MarkdownRenderer
                 content={activeChapter.contentMd ?? ''}
                 onAskTutorSnippet={
@@ -920,48 +1074,51 @@ export function LearningSpaceClient({
                 }
               />
 
-              <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-6 dark:border-zinc-800">
+              <div className="mt-10 flex flex-col gap-3 border-t border-black/10 pt-6 sm:flex-row sm:items-center sm:justify-between dark:border-white/10">
                 {previousChapter ? (
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
+                    className="min-w-0 max-w-full justify-start sm:max-w-[48%]"
                     onClick={() => {
                       selectChapter(previousChapter);
                       readerTopRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                   >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                    Prev: {previousChapter.title}
+                    <ArrowLeft className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+                    <span className="truncate">Prev: {previousChapter.title}</span>
                   </Button>
                 ) : (
-                  <span />
+                  <span className="hidden sm:inline" />
                 )}
 
                 {nextChapter ? (
                   <Button
                     type="button"
                     size="sm"
+                    className="min-w-0 max-w-full justify-between sm:max-w-[48%]"
                     onClick={() => {
                       selectChapter(nextChapter);
                       readerTopRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                   >
-                    Next: {nextChapter.title}
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <span className="truncate">Next: {nextChapter.title}</span>
+                    <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={1.5} />
                   </Button>
                 ) : labs.length > 0 ? (
                   <Button
                     type="button"
                     size="sm"
+                    className="min-w-0 max-w-full"
                     onClick={() => {
                       setActiveView('labs');
                       readerTopRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                   >
-                    <Wrench className="h-3.5 w-3.5" />
-                    Continue to Hands-On Labs
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <Wrench className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+                    <span className="truncate">Continue to labs</span>
+                    <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={1.5} />
                   </Button>
                 ) : null}
               </div>
@@ -991,23 +1148,29 @@ export function LearningSpaceClient({
         </div>
 
         {isTutorOpen && (
-          <AiTutorDrawer
-            courseId={workspace.course.id}
-            courseSlug={workspace.course.slug}
-            courseTitle={workspace.course.title}
-            activeChapterId={activeChapter?.id ?? null}
-            planTier={workspace.viewerPlan?.planTier ?? 'FREE'}
-            isAuthenticated={isAuthenticated}
-            hasActiveEnrollment={workspace.hasActiveEnrollment}
-            pageContext={pageContext}
-            selectedSnippet={selectedSnippet}
-            onClearSnippet={handleClearSnippet}
-            pendingPrompt={pendingTutorPrompt}
-            onPendingPromptConsumed={handlePendingPromptConsumed}
-            onSelectChapterByPosition={handleSelectChapterByPosition}
-            onSelectCitation={handleSelectCitation}
-            onClose={() => setIsTutorOpen(false)}
-          />
+          <>
+            <div
+              onClick={() => setIsTutorOpen(false)}
+              className="fixed inset-0 top-14 z-20 bg-[#101113]/45 lg:hidden"
+            />
+            <AiTutorDrawer
+              courseId={workspace.course.id}
+              courseSlug={workspace.course.slug}
+              courseTitle={workspace.course.title}
+              activeChapterId={activeChapter?.id ?? null}
+              planTier={workspace.viewerPlan?.planTier ?? 'FREE'}
+              isAuthenticated={isAuthenticated}
+              hasActiveEnrollment={workspace.hasActiveEnrollment}
+              pageContext={pageContext}
+              selectedSnippet={selectedSnippet}
+              onClearSnippet={handleClearSnippet}
+              pendingPrompt={pendingTutorPrompt}
+              onPendingPromptConsumed={handlePendingPromptConsumed}
+              onSelectChapterByPosition={handleSelectChapterByPosition}
+              onSelectCitation={handleSelectCitation}
+              onClose={() => setIsTutorOpen(false)}
+            />
+          </>
         )}
       </div>
     </div>

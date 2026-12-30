@@ -12,6 +12,7 @@ interface ReferralRewardItem {
   createdAt: string;
   expiresAt: string | null;
   isRedeemed: boolean;
+  isRevoked?: boolean;
 }
 
 interface ReferralResponse {
@@ -90,28 +91,37 @@ export function ReferralShareCard() {
               Earned Referral Promo Codes ({rewards.length})
             </p>
             <div className="flex flex-wrap gap-2">
-              {rewards.map((reward) => (
-                <button
-                  key={reward.id}
-                  type="button"
-                  disabled={reward.isRedeemed}
-                  onClick={() => void handleCopy(reward.id, reward.promoCode)}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-xs transition-colors ${
-                    reward.isRedeemed
-                      ? 'cursor-not-allowed border-zinc-200 bg-zinc-50 text-zinc-400 line-through dark:border-zinc-800 dark:bg-zinc-900'
-                      : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
-                  }`}
-                >
-                  <span>{reward.promoCode}</span>
-                  <span className="text-[10px]">({reward.discountPercent}% off)</span>
-                  {!reward.isRedeemed &&
-                    (copiedKey === reward.id ? (
-                      <Check className="h-3 w-3" />
-                    ) : (
-                      <Copy className="h-3 w-3" />
-                    ))}
-                </button>
-              ))}
+              {rewards.map((reward) => {
+                const isInactive = reward.isRedeemed || Boolean(reward.isRevoked);
+                return (
+                  <button
+                    key={reward.id}
+                    type="button"
+                    disabled={isInactive}
+                    onClick={() => void handleCopy(reward.id, reward.promoCode)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-xs transition-colors ${
+                      isInactive
+                        ? 'cursor-not-allowed border-zinc-200 bg-zinc-50 text-zinc-400 line-through dark:border-zinc-800 dark:bg-zinc-900'
+                        : 'cursor-pointer border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+                    }`}
+                  >
+                    <span>{reward.promoCode}</span>
+                    <span className="text-[10px]">
+                      {reward.isRevoked
+                        ? '(Revoked)'
+                        : reward.isRedeemed
+                          ? '(Redeemed)'
+                          : `(${reward.discountPercent}% off)`}
+                    </span>
+                    {!isInactive &&
+                      (copiedKey === reward.id ? (
+                        <Check className="h-3 w-3" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      ))}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}

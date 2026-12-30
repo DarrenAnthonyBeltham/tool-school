@@ -10,6 +10,7 @@ import { and, asc, eq, inArray, max, sql, type SQL } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../../lib/db';
 import { enqueueChapterIndexJob } from '../../lib/queue';
+import { invalidateCourseRagCache } from '../../lib/redis';
 import { triggerWebRevalidation } from '../../lib/revalidate';
 import { createChapterPdfUploadUrl, deleteObjectBestEffort } from '../../lib/s3';
 import { parseJsonBody, parseUuidParam } from '../../lib/validation';
@@ -102,6 +103,8 @@ studioChapterRoutes.patch('/courses/:courseRef/chapters/:chapterId', async (c) =
   if (previousPdfKey && previousPdfKey !== chapter.pdfKey) {
     void deleteObjectBestEffort(previousPdfKey);
   }
+
+  await invalidateCourseRagCache(course.id);
 
   if (requiresReindex) {
     const jobId = await enqueueChapterIndexJob({
@@ -221,6 +224,7 @@ studioChapterRoutes.put('/courses/:courseRef/chapters/reorder', async (c) => {
     .where(eq(chapters.courseId, course.id))
     .orderBy(asc(chapters.position));
 
+  await invalidateCourseRagCache(course.id);
   void triggerWebRevalidation(['courses', `course:${course.slug}`]);
 
   return c.json({ chapters: reordered });
@@ -244,6 +248,7 @@ studioChapterRoutes.delete('/courses/:courseRef/chapters/:chapterId', async (c) 
     void deleteObjectBestEffort(deletedRows[0].pdfKey);
   }
 
+  await invalidateCourseRagCache(course.id);
   void triggerWebRevalidation(['courses', `course:${course.slug}`]);
 
   return c.json({ deletedChapterId: chapterId });

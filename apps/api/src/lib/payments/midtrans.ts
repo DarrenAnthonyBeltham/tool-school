@@ -54,6 +54,13 @@ export class MidtransPaymentProvider implements PaymentProvider {
     input: CheckoutSessionInput
   ): Promise<CheckoutSessionOutput> {
     if (this.hasPlaceholderKey()) {
+      if (process.env.NODE_ENV === 'production') {
+        throw new AppError(
+          'INTERNAL_ERROR',
+          500,
+          'Midtrans payment provider is not configured for production'
+        );
+      }
       const providerRef = `midtrans-sim-${input.orderId}`;
       return {
         provider: 'MIDTRANS',

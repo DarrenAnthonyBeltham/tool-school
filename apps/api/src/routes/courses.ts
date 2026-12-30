@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   chapters,
   courseLabs,
@@ -17,13 +18,44 @@ import { and, asc, desc, eq, ilike, lte, or, sql, type SQL } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../lib/db';
 import { hasActiveEnrollmentCached } from '../lib/enrollment-cache';
+import { getCatalogCacheKey, redis } from '../lib/redis';
 import { parseQueryParams } from '../lib/validation';
 import type { AppBindings } from '../types';
 
 export const courseRoutes = new Hono<AppBindings>();
 
+const CATALOG_CACHE_TTL_SECONDS = 30;
+
 courseRoutes.get('/', async (c) => {
   const query = parseQueryParams(c, courseCatalogQuerySchema);
+  const cacheFingerprint = createHash('sha256')
+    .update(
+      JSON.stringify({
+        category: query.category ?? '',
+        level: query.level ?? '',
+        freeOnly: Boolean(query.freeOnly),
+        q: query.q?.trim().toLowerCase() ?? '',
+        sort: query.sort ?? 'newest',
+        page: query.page,
+        limit: query.limit
+      })
+    )
+    .digest('hex')
+    .slice(0, 24);
+  const catalogCacheKey = getCatalogCacheKey(cacheFingerprint);
+
+  c.header('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120');
+
+  try {
+    const cachedRaw = await redis.get(catalogCacheKey);
+    if (cachedRaw) {
+      c.header('X-Cache', 'HIT');
+      return c.json(JSON.parse(cachedRaw));
+    }
+  } catch {
+    // Fall through to DB when Redis is unavailable
+  }
+
   const conditions = [eq(courses.status, 'PUBLISHED')];
 
   if (query.category) {
@@ -164,7 +196,7 @@ courseRoutes.get('/', async (c) => {
     ])
   ).sort();
 
-  return c.json({
+  const payload = {
     items,
     categories,
     pagination: {
@@ -173,7 +205,21 @@ courseRoutes.get('/', async (c) => {
       total,
       totalPages: Math.ceil(total / query.limit)
     }
-  });
+  };
+
+  try {
+    await redis.set(
+      catalogCacheKey,
+      JSON.stringify(payload),
+      'EX',
+      CATALOG_CACHE_TTL_SECONDS
+    );
+  } catch {
+    // Cache write is best-effort
+  }
+
+  c.header('X-Cache', 'MISS');
+  return c.json(payload);
 });
 
 courseRoutes.get('/:slug', async (c) => {
@@ -254,6 +300,12 @@ courseRoutes.get('/:slug', async (c) => {
     reviewCount: 0,
     averageRating: null
   };
+
+  c.header('Vary', 'Cookie');
+  c.header(
+    'Cache-Control',
+    user ? 'private, no-store' : 'public, s-maxage=30, stale-while-revalidate=120'
+  );
 
   return c.json({
     course,

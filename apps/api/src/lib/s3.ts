@@ -18,6 +18,19 @@ const s3Client = new S3Client({
   }
 });
 
+const s3PresignClient =
+  env.S3_PUBLIC_ENDPOINT && env.S3_PUBLIC_ENDPOINT !== env.S3_ENDPOINT
+    ? new S3Client({
+        region: env.S3_REGION,
+        endpoint: env.S3_PUBLIC_ENDPOINT,
+        forcePathStyle: env.S3_FORCE_PATH_STYLE,
+        credentials: {
+          accessKeyId: env.S3_ACCESS_KEY_ID,
+          secretAccessKey: env.S3_SECRET_ACCESS_KEY
+        }
+      })
+    : s3Client;
+
 function sanitizeFileName(fileName: string): string {
   const cleaned = fileName
     .toLowerCase()
@@ -51,7 +64,7 @@ export async function createChapterPdfUploadUrl(params: {
     ContentLength: params.fileSizeBytes
   });
 
-  const uploadUrl = await getSignedUrl(s3Client, command, {
+  const uploadUrl = await getSignedUrl(s3PresignClient, command, {
     expiresIn: expiresInSeconds,
     signableHeaders: new Set(['content-length', 'content-type'])
   });
@@ -69,7 +82,7 @@ export async function createChapterPdfDownloadUrl(pdfKey: string): Promise<strin
     Key: pdfKey
   });
 
-  return getSignedUrl(s3Client, command, {
+  return getSignedUrl(s3PresignClient, command, {
     expiresIn: 600
   });
 }

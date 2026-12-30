@@ -2,7 +2,7 @@
 	encode zstd gzip
 
 	request_body {
-		max_size 2MB
+		max_size 4MB
 	}
 
 	header {
@@ -13,9 +13,16 @@
 		-Server
 	}
 
+	@internal_revalidate path /api/revalidate
+	handle @internal_revalidate {
+		respond 404
+	}
+
 	@ai_stream path /api/ai/tutor
 	handle @ai_stream {
 		reverse_proxy api:4000 {
+			header_up X-Real-Ip {remote_host}
+			header_up -CF-Connecting-IP
 			flush_interval -1
 			transport http {
 				dial_timeout 5s
@@ -28,6 +35,8 @@
 	@api path /api/* /health /health/*
 	handle @api {
 		reverse_proxy api:4000 {
+			header_up X-Real-Ip {remote_host}
+			header_up -CF-Connecting-IP
 			transport http {
 				dial_timeout 5s
 				response_header_timeout 30s
@@ -39,6 +48,8 @@
 
 	handle {
 		reverse_proxy web:3000 {
+			header_up X-Real-Ip {remote_host}
+			header_up -CF-Connecting-IP
 			transport http {
 				dial_timeout 5s
 				response_header_timeout 30s

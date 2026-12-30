@@ -34,16 +34,45 @@ export function getUserPlanCacheKey(userId: string): string {
   return `ts:plan:${userId}`;
 }
 
+export function getCourseRagVersionKey(courseId: string): string {
+  return `ts:cache:rag:ver:${courseId}`;
+}
+
+export async function getCourseRagCacheVersion(courseId: string): Promise<string> {
+  try {
+    const value = await redis.get(getCourseRagVersionKey(courseId));
+    return value && value.length > 0 ? value : '0';
+  } catch (error) {
+    rootLogger.warn({ err: error, courseId }, 'rag_cache_version_read_failed');
+    return '0';
+  }
+}
+
+export async function bumpCourseRagCacheVersion(courseId: string): Promise<string | null> {
+  try {
+    const nextVersion = await redis.incr(getCourseRagVersionKey(courseId));
+    return String(nextVersion);
+  } catch (error) {
+    rootLogger.warn({ err: error, courseId }, 'rag_cache_version_bump_failed');
+    return null;
+  }
+}
+
 export function getRagQueryCacheKey(
   courseId: string,
   chapterId: string | null,
-  queryHash: string
+  queryHash: string,
+  version = '0'
 ): string {
-  return `ts:cache:rag:${courseId}:${chapterId ?? 'all'}:${queryHash}`;
+  return `ts:cache:rag:${courseId}:v${version}:${chapterId ?? 'all'}:${queryHash}`;
 }
 
-export async function invalidateCourseRagCache(courseId: string): Promise<void> {
-  const pattern = `ts:cache:rag:${courseId}:*`;
+export function getCatalogCacheKey(queryHash: string): string {
+  return `ts:cache:catalog:${queryHash}`;
+}
+
+export async function invalidateCatalogCache(): Promise<void> {
+  const pattern = 'ts:cache:catalog:*';
   let cursor = '0';
 
   try {
@@ -61,8 +90,12 @@ export async function invalidateCourseRagCache(courseId: string): Promise<void> 
       }
     } while (cursor !== '0');
   } catch (error) {
-    rootLogger.warn({ err: error, courseId }, 'rag_cache_invalidation_failed');
+    rootLogger.warn({ err: error }, 'catalog_cache_invalidation_failed');
   }
+}
+
+export async function invalidateCourseRagCache(courseId: string): Promise<void> {
+  await bumpCourseRagCacheVersion(courseId);
 }
 
 export function getCurrentYearMonth(now = new Date()): string {

@@ -1,7 +1,7 @@
 'use client';
 
 import { Badge, Button } from '@tool-school/ui';
-import { Cpu, Layers, Sparkles, X } from 'lucide-react';
+import { Cpu, Layers, MessageSquareText, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTutor3dFocusListener } from '@/lib/tutor-3d-bridge';
 
@@ -118,28 +118,29 @@ export function InteractiveArchitecturePanel({
   const activeNode = NODE_BY_ID.get(selectedNodeId) ?? ARCHITECTURE_NODES[0]!;
 
   return (
-    <div className="mb-6 overflow-hidden rounded-2xl border border-indigo-200/80 bg-zinc-950 text-zinc-100 shadow-lg dark:border-indigo-500/30">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-4 py-2.5">
+    <div className="mb-6 overflow-hidden rounded-xl border border-black/12 bg-[#101113] text-[#eceae4] dark:border-white/12">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-2.5">
         <div className="flex items-center gap-2">
-          <Layers className="h-4 w-4 text-indigo-400" />
-          <span className="text-xs font-semibold tracking-tight">
-            Interactive System Architecture Map
+          <Layers className="h-4 w-4 text-[#60a5fa]" strokeWidth={1.5} />
+          <span className="text-xs font-medium">
+            System architecture map
           </span>
-          <Badge variant="accent" className="text-[10px]">
-            AI-Linked (`highlight3DNode`)
-          </Badge>
+          <Badge variant="accent">Tutor linked</Badge>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close architecture map"
-          className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+          className="cursor-pointer rounded-md p-1 text-[#848078] hover:bg-white/10 hover:text-[#eceae4]"
         >
-          <X className="h-4 w-4" />
+          <X className="h-4 w-4" strokeWidth={1.5} />
         </button>
       </div>
 
-      <div className="overflow-x-auto px-3 py-4">
+      <div className="code-scroll overflow-x-auto px-3 py-4">
+        <p className="mb-2 text-center font-mono text-xs text-[#848078] sm:hidden">
+          Scroll horizontally to inspect all nodes
+        </p>
         <svg
           viewBox="0 0 800 240"
           className="mx-auto h-52 min-w-[640px] w-full"
@@ -176,9 +177,11 @@ export function InteractiveArchitecturePanel({
                   setSelectedNodeId(node.id);
                   setAiFocusReason(null);
                 }}
-                className="cursor-pointer"
+                className="cursor-pointer outline-none focus-visible:opacity-95"
                 role="button"
                 tabIndex={0}
+                aria-label={`${node.label} (${node.layer})`}
+                aria-pressed={isSelected}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
@@ -267,8 +270,8 @@ export function InteractiveArchitecturePanel({
           }
           className="shrink-0"
         >
-          <Sparkles className="h-3.5 w-3.5" />
-          Ask Tutor
+          <MessageSquareText className="h-4 w-4" strokeWidth={1.5} />
+          Ask tutor
         </Button>
       </div>
     </div>

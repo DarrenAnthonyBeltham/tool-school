@@ -21,9 +21,11 @@ const BASE_PROD_ENV: NodeJS.ProcessEnv = {
   NODE_ENV: 'production',
   DATABASE_URL: 'postgresql://user:strongpass@db.example.com:5432/toolschool',
   BETTER_AUTH_SECRET: 'a-very-strong-production-secret-at-least-32-chars',
+  SIGNED_TOKEN_SECRET: 'a-dedicated-production-signed-token-secret-32-chars',
   REVALIDATE_SECRET: 'strong-revalidate-secret-value-123',
   S3_SECRET_ACCESS_KEY: 'strong-s3-secret-key-value',
   PAYMENT_PROVIDER: 'MIDTRANS',
+  MIDTRANS_SERVER_KEY: 'SB-Mid-server-real-configured-key',
   MIDTRANS_IS_PRODUCTION: 'false'
 };
 

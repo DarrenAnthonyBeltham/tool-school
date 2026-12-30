@@ -1,6 +1,6 @@
 import { formatCourseCategoriesList } from '@tool-school/shared';
 import type { Metadata, Viewport } from 'next';
-import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
+import { IBM_Plex_Sans, JetBrains_Mono, Newsreader } from 'next/font/google';
 import Script from 'next/script';
 import type { ReactNode } from 'react';
 import { Providers } from '@/components/providers';
@@ -8,15 +8,25 @@ import { SiteFooter } from '@/components/site-footer';
 import { SiteHeader } from '@/components/site-header';
 import './globals.css';
 
-const plusJakartaSans = Plus_Jakarta_Sans({
+const ibmPlexSans = IBM_Plex_Sans({
   subsets: ['latin'],
-  variable: '--font-plus-jakarta-sans',
+  weight: ['400', '500', '600'],
+  variable: '--font-ibm-plex-sans',
+  display: 'swap',
+  preload: true
+});
+
+const newsreader = Newsreader({
+  subsets: ['latin'],
+  weight: ['400', '500'],
+  variable: '--font-newsreader',
   display: 'swap',
   preload: true
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
+  weight: ['400', '500'],
   variable: '--font-jetbrains-mono',
   display: 'swap',
   preload: false
@@ -26,18 +36,18 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#fafafa' },
-    { media: '(prefers-color-scheme: dark)', color: '#09090b' }
+    { media: '(prefers-color-scheme: light)', color: '#f8f6f1' },
+    { media: '(prefers-color-scheme: dark)', color: '#151618' }
   ]
 };
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'),
   title: {
-    default: 'Tool School — Technical Playbooks & AI-Guided Courses',
+    default: 'Tool School — Technical Playbooks & Reviewed Engineering Labs',
     template: '%s | Tool School'
   },
-  description: `Learn ${formatCourseCategoriesList()} with course-scoped AI tutoring.`
+  description: `Learn ${formatCourseCategoriesList()} through structured engineering playbooks, chapter-cited tutoring, and human-reviewed code labs.`
 };
 
 function getOrigin(urlString: string | undefined): string | null {
@@ -68,7 +78,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
+      className={`${ibmPlexSans.variable} ${newsreader.variable} ${jetbrainsMono.variable}`}
     >
       <head>
         {shouldPreconnectApi && apiOrigin && (

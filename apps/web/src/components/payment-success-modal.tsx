@@ -10,7 +10,7 @@ import { Button } from '@tool-school/ui';
 import { ArrowRight, CheckCircle2, Clock, Loader2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getPublicApiUrl } from '@/lib/api-client';
 
 interface VerifyResult {
@@ -23,6 +23,13 @@ interface VerifyResult {
   courseTitle: string | null;
 }
 
+const NON_SUCCESS_MIDTRANS_STATUSES = new Set([
+  'deny',
+  'cancel',
+  'expire',
+  'failure'
+]);
+
 export function PaymentSuccessModal({
   onSettled
 }: {
@@ -32,23 +39,42 @@ export function PaymentSuccessModal({
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<'verifying' | 'paid' | 'pending'>('verifying');
   const [result, setResult] = useState<VerifyResult | null>(null);
+  const [targetOrderId, setTargetOrderId] = useState<string | null>(null);
+  const onSettledRef = useRef(onSettled);
+  onSettledRef.current = onSettled;
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const orderId = params.get('orderId') ?? params.get('order_id');
-    const paymentFlag = params.get('payment');
-    const midtransStatus = params.get('transaction_status');
+    const paymentFlag = params.get('payment')?.toLowerCase();
+    const midtransStatus = params.get('transaction_status')?.toLowerCase();
 
     if (!orderId || (!paymentFlag && !midtransStatus)) {
       return;
     }
 
+    if (
+      paymentFlag === 'cancelled' ||
+      paymentFlag === 'failed' ||
+      (midtransStatus && NON_SUCCESS_MIDTRANS_STATUSES.has(midtransStatus))
+    ) {
+      window.history.replaceState(null, '', '/billing');
+      return;
+    }
+
     window.history.replaceState(null, '', '/billing');
+    setTargetOrderId(orderId);
     setOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (!targetOrderId) {
+      return;
+    }
 
     let cancelled = false;
 
-    async function verifyOrder() {
+    async function verifyOrder(orderId: string) {
       const maxAttempts = 4;
 
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -56,7 +82,7 @@ export function PaymentSuccessModal({
 
         try {
           const response = await fetch(
-            `${getPublicApiUrl()}/api/billing/orders/${orderId}/verify`,
+            `${getPublicApiUrl()}/api/billing/orders/${encodeURIComponent(orderId)}/verify`,
             {
               method: 'POST',
               credentials: 'include'
@@ -70,7 +96,13 @@ export function PaymentSuccessModal({
             setResult(data);
             if (data.status === 'PAID') {
               setState('paid');
-              await onSettled?.();
+              await onSettledRef.current?.();
+              router.refresh();
+              return;
+            }
+            if (data.status === 'FAILED' || data.status === 'EXPIRED' || data.status === 'REFUNDED') {
+              setState('pending');
+              await onSettledRef.current?.();
               router.refresh();
               return;
             }
@@ -84,17 +116,17 @@ export function PaymentSuccessModal({
 
       if (!cancelled) {
         setState('pending');
-        await onSettled?.();
+        await onSettledRef.current?.();
         router.refresh();
       }
     }
 
-    void verifyOrder();
+    void verifyOrder(targetOrderId);
 
     return () => {
       cancelled = true;
     };
-  }, [onSettled, router]);
+  }, [router, targetOrderId]);
 
   if (!open) {
     return null;

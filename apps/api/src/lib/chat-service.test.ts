@@ -1,10 +1,15 @@
-import type { AiChatMessage, RetrievedChunkCitation } from '@tool-school/shared';
+import type {
+  AiChatMessage,
+  ChatSourceCitation,
+  RetrievedChunkCitation
+} from '@tool-school/shared';
 import { describe, expect, it } from 'vitest';
 import {
   buildAssistantMessageParts,
   buildSourceCitations,
   deriveInitialThreadTitle,
   getTierChatLimits,
+  resolveRegenerateAction,
   sliceMessagesForContextWindow
 } from './chat-service';
 
@@ -125,5 +130,129 @@ describe('chat-service helpers', () => {
         url: '/learn/applied-rag/intro-pgvector'
       }
     ]);
+  });
+
+  it('persists sources and grounding metadata in assistant message parts', () => {
+    const sources: ChatSourceCitation[] = [
+      {
+        index: 1,
+        chunkId: '11111111-1111-4111-8111-111111111111',
+        chapterId: '22222222-2222-4222-8222-222222222222',
+        chapterPosition: 1,
+        chapterSlug: 'intro-pgvector',
+        chapterTitle: 'Intro to pgvector',
+        heading: 'HNSW Indexes',
+        anchorSlug: 'hnsw-indexes',
+        url: '/learn/applied-rag/intro-pgvector#hnsw-indexes'
+      }
+    ];
+    const grounding = {
+      allGrounded: true,
+      citedChapterPositions: [1],
+      ungroundedChapterPositions: []
+    };
+
+    const parts = buildAssistantMessageParts({
+      text: 'HNSW builds a multi-layer graph [Chapter 1: Intro to pgvector].',
+      sources,
+      grounding
+    });
+
+    expect(parts).toEqual([
+      {
+        type: 'text',
+        text: 'HNSW builds a multi-layer graph [Chapter 1: Intro to pgvector].'
+      },
+      {
+        type: 'sources',
+        sources
+      },
+      {
+        type: 'grounding',
+        allGrounded: true,
+        citedChapterPositions: [1],
+        ungroundedChapterPositions: []
+      }
+    ]);
+  });
+
+  it('omits sources part when sources array is empty while still persisting grounding', () => {
+    const parts = buildAssistantMessageParts({
+      text: 'That topic is outside this course.',
+      sources: [],
+      grounding: {
+        allGrounded: false,
+        citedChapterPositions: [9],
+        ungroundedChapterPositions: [9]
+      }
+    });
+
+    expect(parts).toEqual([
+      {
+        type: 'text',
+        text: 'That topic is outside this course.'
+      },
+      {
+        type: 'grounding',
+        allGrounded: false,
+        citedChapterPositions: [9],
+        ungroundedChapterPositions: [9]
+      }
+    ]);
+  });
+
+  it('detects regenerate turns to prevent duplicate user messages', () => {
+    // Case 1: Regenerating an existing answered prompt ([assistant, matching user] in desc order)
+    expect(
+      resolveRegenerateAction(
+        [
+          { id: 'asst-1', role: 'assistant', plainText: 'Previous answer' },
+          { id: 'user-1', role: 'user', plainText: '  Explain HNSW recall  ' }
+        ],
+        'Explain HNSW recall'
+      )
+    ).toEqual({
+      isRegenerate: true,
+      reuseUserMessageId: 'user-1',
+      supersededAssistantMessageId: 'asst-1',
+      messageCountDelta: 0
+    });
+
+    // Case 2: Retrying when only the trailing user message was persisted
+    expect(
+      resolveRegenerateAction(
+        [{ id: 'user-2', role: 'user', plainText: 'Explain HNSW recall' }],
+        '  Explain HNSW recall '
+      )
+    ).toEqual({
+      isRegenerate: true,
+      reuseUserMessageId: 'user-2',
+      supersededAssistantMessageId: null,
+      messageCountDelta: 1
+    });
+
+    // Case 3: Normal new prompt after an answered turn
+    expect(
+      resolveRegenerateAction(
+        [
+          { id: 'asst-1', role: 'assistant', plainText: 'Previous answer' },
+          { id: 'user-1', role: 'user', plainText: 'Explain HNSW recall' }
+        ],
+        'What about IVFFlat?'
+      )
+    ).toEqual({
+      isRegenerate: false,
+      reuseUserMessageId: null,
+      supersededAssistantMessageId: null,
+      messageCountDelta: 2
+    });
+
+    // Case 4: First message on an empty thread
+    expect(resolveRegenerateAction([], 'First question')).toEqual({
+      isRegenerate: false,
+      reuseUserMessageId: null,
+      supersededAssistantMessageId: null,
+      messageCountDelta: 2
+    });
   });
 });

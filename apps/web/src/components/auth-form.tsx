@@ -11,7 +11,7 @@ import { getPublicApiUrl } from '@/lib/api-client';
 const POST_LOGIN_NEXT_KEY = 'tool_school_post_login_next';
 
 function sanitizeNextPath(raw?: string | null): string | undefined {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) {
     return undefined;
   }
   return raw;
@@ -65,6 +65,7 @@ export function AuthForm({ mode, nextPath }: AuthFormProps) {
       }
       const data = (await response.json()) as { url?: string };
       if (data.url) {
+        sessionStorage.removeItem(POST_LOGIN_NEXT_KEY);
         window.location.href = data.url;
       }
     } catch {
@@ -121,29 +122,25 @@ export function AuthForm({ mode, nextPath }: AuthFormProps) {
   }
 
   return (
-    <Card className="mx-auto w-full max-w-md overflow-hidden shadow-lg shadow-indigo-950/5 dark:shadow-indigo-950/30">
-      <div
-        aria-hidden="true"
-        className="h-1.5 w-full bg-gradient-to-r from-indigo-600 via-violet-500 to-emerald-500"
-      />
+    <Card className="mx-auto w-full max-w-md overflow-hidden shadow-xs">
       <CardHeader className="space-y-2 pb-4">
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xs">
-          <Terminal className="h-4 w-4" />
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1a1917] text-[#f8f6f1] dark:bg-[#eceae4] dark:text-[#151618]">
+          <Terminal className="h-4 w-4" strokeWidth={1.75} />
         </div>
-        <CardTitle className="text-xl font-bold">
+        <CardTitle className="font-display text-2xl font-normal tracking-[-0.02em]">
           {mode === 'login' ? 'Sign in to Tool School' : 'Create your account'}
         </CardTitle>
         <CardDescription>
           {mode === 'login'
-            ? 'Access your enrolled playbooks, progress tracking, and cited AI Tutor.'
-            : 'Start shipping real engineering labs and verifiable credentials.'}
+            ? 'Access your enrolled playbooks, progress tracking, and cited AI tutor.'
+            : 'Start building hands-on engineering labs and verifiable credentials.'}
         </CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-4">
           {mode === 'register' && (
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="name" className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label htmlFor="name" className="text-xs font-medium text-[#1a1917] dark:text-[#eceae4]">
                 Full name
               </label>
               <Input
@@ -157,7 +154,7 @@ export function AuthForm({ mode, nextPath }: AuthFormProps) {
             </div>
           )}
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="email" className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <label htmlFor="email" className="text-xs font-medium text-[#1a1917] dark:text-[#eceae4]">
               Email address
             </label>
             <Input
@@ -172,13 +169,13 @@ export function AuthForm({ mode, nextPath }: AuthFormProps) {
           </div>
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
-              <label htmlFor="password" className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label htmlFor="password" className="text-xs font-medium text-[#1a1917] dark:text-[#eceae4]">
                 Password
               </label>
               {mode === 'login' && (
                 <Link
                   href="/forgot-password"
-                  className="text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                  className="text-xs font-medium text-[#1d4ed8] hover:underline dark:text-[#60a5fa]"
                 >
                   Forgot password?
                 </Link>
@@ -200,9 +197,9 @@ export function AuthForm({ mode, nextPath }: AuthFormProps) {
                 type="button"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
                 onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-[#6f6a63] hover:text-[#1a1917] dark:text-[#848078] dark:hover:text-[#eceae4]"
               >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {showPassword ? <EyeOff className="h-4 w-4" strokeWidth={1.5} /> : <Eye className="h-4 w-4" strokeWidth={1.5} />}
               </button>
             </div>
           </div>
@@ -225,11 +222,11 @@ export function AuthForm({ mode, nextPath }: AuthFormProps) {
         {googleEnabled && (
           <div className="mt-4">
             <div className="relative mb-4 flex items-center justify-center">
-              <div className="w-full border-t border-zinc-200 dark:border-zinc-800" />
-              <span className="bg-white px-2 text-[11px] uppercase tracking-wider text-zinc-400 dark:bg-zinc-950">
+              <div className="w-full border-t border-black/10 dark:border-white/10" />
+              <span className="bg-[#fdfcf9] px-2.5 text-xs text-[#6f6a63] dark:bg-[#1b1d20] dark:text-[#848078]">
                 or
               </span>
-              <div className="w-full border-t border-zinc-200 dark:border-zinc-800" />
+              <div className="w-full border-t border-black/10 dark:border-white/10" />
             </div>
             <Button
               type="button"
@@ -243,13 +240,13 @@ export function AuthForm({ mode, nextPath }: AuthFormProps) {
           </div>
         )}
 
-        <p className="mt-5 text-center text-xs text-zinc-500 dark:text-zinc-400">
+        <p className="mt-5 text-center text-xs text-[#57534e] dark:text-[#a4a096]">
           {mode === 'login' ? (
             <>
               New to Tool School?{' '}
               <Link
                 href={nextPath ? `/register?next=${encodeURIComponent(nextPath)}` : '/register'}
-                className="font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                className="font-medium text-[#1d4ed8] hover:underline dark:text-[#60a5fa]"
               >
                 Create an account
               </Link>
@@ -259,7 +256,7 @@ export function AuthForm({ mode, nextPath }: AuthFormProps) {
               Already have an account?{' '}
               <Link
                 href={nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : '/login'}
-                className="font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                className="font-medium text-[#1d4ed8] hover:underline dark:text-[#60a5fa]"
               >
                 Sign in
               </Link>

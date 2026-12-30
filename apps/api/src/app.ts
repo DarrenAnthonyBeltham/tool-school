@@ -2,8 +2,10 @@ import { AppError } from '@tool-school/shared';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
+import { HTTPException } from 'hono/http-exception';
 import { secureHeaders } from 'hono/secure-headers';
-import { env } from './env';
+import { timeout } from 'hono/timeout';
+import { env, resolveAllowedCorsOrigins } from './env';
 import { auth } from './lib/auth';
 import { enforceFixedWindowRateLimit, extractClientIp } from './lib/rate-limit';
 import { sessionMiddleware } from './middleware/auth';
@@ -30,10 +32,21 @@ import type { AppBindings } from './types';
 
 export function createApp() {
   const app = new Hono<AppBindings>({ strict: false });
-  const normalizedOrigin = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
+  const allowedOrigins = new Set(resolveAllowedCorsOrigins(env));
 
   app.use('*', requestContextMiddleware);
-  app.use('*', secureHeaders());
+  app.use(
+    '*',
+    secureHeaders({
+      xContentTypeOptions: 'nosniff',
+      xFrameOptions: 'DENY',
+      referrerPolicy: 'strict-origin-when-cross-origin',
+      strictTransportSecurity:
+        env.NODE_ENV === 'production'
+          ? 'max-age=63072000; includeSubDomains; preload'
+          : false
+    })
+  );
 
   app.use(
     '/api/*',
@@ -52,7 +65,13 @@ export function createApp() {
   app.use(
     '/api/*',
     cors({
-      origin: normalizedOrigin,
+      origin: (origin) => {
+        if (!origin) {
+          return undefined;
+        }
+        const normalized = origin.replace(/\/+$/, '');
+        return allowedOrigins.has(normalized) ? origin : undefined;
+      },
       allowHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'Idempotency-Key'],
       exposeHeaders: [
         'X-Request-Id',
@@ -72,7 +91,69 @@ export function createApp() {
     })
   );
 
+  const apiTimeoutMiddleware = timeout(
+    env.API_REQUEST_TIMEOUT_MS,
+    (c) =>
+      new HTTPException(504, {
+        message: 'The request timed out before completing. Please retry.',
+        res: c.json(
+          {
+            error: {
+              code: 'INTERNAL_ERROR',
+              message: 'The request timed out before completing. Please retry.',
+              requestId: c.get('requestId')
+            }
+          },
+          504
+        )
+      })
+  );
+
+  app.use('/api/*', async (c, next) => {
+    if (c.req.path.startsWith('/api/ai/')) {
+      await next();
+      return;
+    }
+    return apiTimeoutMiddleware(c, next);
+  });
+
+  app.use('/api/webhooks/*', async (c, next) => {
+    if (c.req.method !== 'OPTIONS') {
+      const ip = extractClientIp(c.req.raw.headers);
+      await enforceFixedWindowRateLimit({
+        key: `ts:webhook:rl:${ip}`,
+        limit: 120,
+        windowSeconds: 60,
+        message: 'Too many webhook requests from this IP.'
+      });
+    }
+    await next();
+  });
+
   app.route('/api/webhooks', webhookRoutes);
+
+  app.use('/api/*', async (c, next) => {
+    if (
+      c.req.method !== 'OPTIONS' &&
+      !c.req.path.startsWith('/api/webhooks/') &&
+      env.NODE_ENV !== 'test'
+    ) {
+      const ip = extractClientIp(c.req.raw.headers);
+      const status = await enforceFixedWindowRateLimit({
+        key: `ts:api:global:rl:${ip}`,
+        limit: env.API_GLOBAL_RATE_LIMIT_PER_MIN,
+        windowSeconds: 60,
+        message: 'Too many requests from this IP. Please slow down and try again shortly.'
+      });
+      c.header('X-RateLimit-Limit', String(status.limit));
+      c.header('X-RateLimit-Remaining', String(status.remaining));
+      c.header(
+        'X-RateLimit-Reset',
+        new Date(Date.now() + status.resetSeconds * 1000).toISOString()
+      );
+    }
+    await next();
+  });
 
   app.use('/api/auth/*', async (c, next) => {
     if (c.req.method === 'POST') {

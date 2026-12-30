@@ -16,6 +16,7 @@ export function UserNav({ user }: { user: SessionUser | null }) {
   async function handleSignOut() {
     setIsSigningOut(true);
     try {
+      sessionStorage.removeItem('tool_school_post_login_next');
       await fetch(`${getPublicApiUrl()}/api/auth/sign-out`, {
         method: 'POST',
         credentials: 'include'
@@ -29,10 +30,13 @@ export function UserNav({ user }: { user: SessionUser | null }) {
 
   if (!user) {
     return (
-      <div className="flex items-center gap-2">
-        <Button variant="ghost" size="sm" asChild className="hidden sm:inline-flex">
-          <Link href="/login">Sign in</Link>
-        </Button>
+      <div className="flex items-center gap-3">
+        <Link
+          href="/login"
+          className="hidden text-sm font-medium text-[#57534e] transition-colors hover:text-[#1a1917] sm:inline-block dark:text-[#a4a096] dark:hover:text-[#eceae4]"
+        >
+          Sign in
+        </Link>
         <Button size="sm" asChild>
           <Link href="/register">Get started</Link>
         </Button>
@@ -41,39 +45,36 @@ export function UserNav({ user }: { user: SessionUser | null }) {
   }
 
   return (
-    <div className="flex items-center gap-2.5">
+    <div className="hidden items-center gap-2 sm:flex">
       {canAccessStudio(user) && (
         <Button variant="outline" size="sm" asChild>
           <Link href="/studio">Studio</Link>
         </Button>
       )}
-      <div className="hidden items-center gap-2 sm:flex">
+      <div className="flex items-center gap-2">
         <Link
           href="/account"
-          className="inline-flex items-center gap-2 rounded-full border border-zinc-200/80 bg-zinc-50/80 py-1 pl-1 pr-3 text-xs font-medium text-zinc-800 transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-500/40 dark:hover:text-indigo-300"
+          className="flex items-center gap-2 rounded-lg px-2 py-1 text-sm text-[#57534e] transition-colors hover:bg-[#efeae0] hover:text-[#1a1917] dark:text-[#a4a096] dark:hover:bg-[#24262b] dark:hover:text-[#eceae4]"
         >
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 font-mono text-[10px] font-semibold text-white">
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#efeae0] font-mono text-xs font-medium text-[#1a1917] dark:bg-[#24262b] dark:text-[#eceae4]">
             {getInitials(user.name)}
           </span>
-          <span className="max-w-28 truncate">{user.name}</span>
+          <span className="max-w-28 truncate font-medium text-[#1a1917] dark:text-[#eceae4]">
+            {user.name}
+          </span>
         </Link>
         {user.planTier !== 'FREE' && (
-          <Link href="/billing">
-            <Badge variant={user.planTier === 'MAX' ? 'success' : 'accent'}>
-              AI {user.planTier}
-            </Badge>
-          </Link>
+          <Badge variant="accent">{user.planTier === 'MAX' ? 'Max' : 'Pro'}</Badge>
         )}
       </div>
       <Button
-        type="button"
         variant="ghost"
         size="icon"
         aria-label="Sign out"
         disabled={isSigningOut}
         onClick={() => void handleSignOut()}
       >
-        <LogOut className="h-4 w-4" />
+        <LogOut className="h-4 w-4" strokeWidth={1.5} />
       </Button>
     </div>
   );

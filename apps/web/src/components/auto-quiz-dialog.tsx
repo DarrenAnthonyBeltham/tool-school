@@ -28,7 +28,6 @@ import {
   Loader2,
   Lock,
   RotateCcw,
-  Sparkles,
   XCircle
 } from 'lucide-react';
 import Link from 'next/link';
@@ -217,11 +216,11 @@ export function AutoQuizDialog({
         <div className="shrink-0 border-b border-zinc-200 bg-zinc-50/80 px-6 py-5 pr-12 dark:border-zinc-800 dark:bg-zinc-900/70">
           <DialogHeader className="space-y-1 text-left">
             <div className="flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-md bg-indigo-600/10 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-400">
-                <Sparkles className="h-3.5 w-3.5" />
+              <span className="flex h-6 w-6 items-center justify-center rounded-md border border-black/10 bg-[#f2efe9] text-[#1d4ed8] dark:border-white/10 dark:bg-[#24262b] dark:text-[#60a5fa]">
+                <ClipboardCheck className="h-3.5 w-3.5" strokeWidth={1.5} />
               </span>
-              <DialogTitle className="text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
-                Chapter Mastery Check
+              <DialogTitle className="text-base font-semibold tracking-tight text-[#1a1917] dark:text-[#eceae4]">
+                Chapter mastery check
               </DialogTitle>
             </div>
             <DialogDescription className="line-clamp-1 text-xs text-zinc-500 dark:text-zinc-400">

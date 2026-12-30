@@ -1,5 +1,6 @@
 import { AppError } from '@tool-school/shared';
 import type { ErrorHandler } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { captureApiException } from '../lib/sentry';
 import type { AppBindings } from '../types';
@@ -7,6 +8,13 @@ import type { AppBindings } from '../types';
 export const errorHandler: ErrorHandler<AppBindings> = (err, c) => {
   const requestId = c.get('requestId');
   const logger = c.get('logger');
+
+  if (err instanceof HTTPException) {
+    if (err.status >= 500) {
+      logger.warn({ statusCode: err.status, message: err.message }, 'http_exception_5xx');
+    }
+    return err.getResponse();
+  }
 
   if (err instanceof AppError) {
     if (err.statusCode >= 500) {

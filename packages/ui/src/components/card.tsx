@@ -5,7 +5,7 @@ export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       className={cn(
-        'rounded-2xl border border-zinc-200/85 bg-white text-zinc-900 shadow-2xs dark:border-zinc-800/90 dark:bg-zinc-900/85 dark:text-zinc-50',
+        'rounded-xl border border-black/10 bg-[#fdfcf9] text-[#1a1917] shadow-[0_1px_2px_rgba(26,25,23,0.05)] dark:border-white/10 dark:bg-[#1b1d20] dark:text-[#eceae4] dark:shadow-none',
         className
       )}
       {...props}
@@ -20,7 +20,7 @@ export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElemen
 export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h3
-      className={cn('text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-50', className)}
+      className={cn('text-base font-medium text-[#1a1917] dark:text-[#eceae4]', className)}
       {...props}
     />
   );
@@ -28,7 +28,7 @@ export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingEle
 
 export function CardDescription({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
   return (
-    <p className={cn('text-sm text-zinc-500 dark:text-zinc-400', className)} {...props} />
+    <p className={cn('text-sm text-[#57534e] dark:text-[#a4a096]', className)} {...props} />
   );
 }
 

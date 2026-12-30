@@ -2,9 +2,9 @@
 
 import { Button } from '@tool-school/ui';
 import { Play, RotateCcw, Terminal, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-const DEFAULT_SNIPPET = `// Experiment with RRF hybrid ranking math (runs inside an isolated sandbox)
+const DEFAULT_SNIPPET = `// Experiment with RRF hybrid ranking math (runs in an opaque-origin sandbox)
 const k = 60;
 const vectorRanks = { chunkA: 1, chunkB: 2, chunkC: 4 };
 const lexicalRanks = { chunkB: 1, chunkC: 2, chunkD: 3 };
@@ -18,43 +18,159 @@ const scored = [...ids].map((id) => {
 
 console.log('Hybrid RRF ranking:', scored);`;
 
-function buildSandboxHtml(runId: string, code: string): string {
-  const serializedCode = JSON.stringify(code);
-  const serializedRunId = JSON.stringify(runId);
-  return `<!doctype html><html><body><script>
-const runId = ${serializedRunId};
-const logs = [];
-const fmt = (v) => {
+const EXECUTION_TIMEOUT_MS = 2_000;
+const MAX_LOG_LINES = 200;
+const MAX_LINE_CHARS = 2_000;
+
+function serializeForInlineScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+function buildWorkerSource(code: string): string {
+  return `'use strict';
+const __MAX_LINES = ${MAX_LOG_LINES};
+const __MAX_CHARS = ${MAX_LINE_CHARS};
+const __logs = [];
+let __truncated = false;
+const __fmt = (v) => {
   if (typeof v === 'string') return v;
   try { return JSON.stringify(v, null, 2); } catch { return String(v); }
 };
-console.log = (...a) => logs.push(a.map(fmt).join(' '));
-console.warn = (...a) => logs.push('[warn] ' + a.map(fmt).join(' '));
-console.error = (...a) => logs.push('[error] ' + a.map(fmt).join(' '));
-try {
-  const fn = new Function(${serializedCode});
-  const ret = fn();
-  if (ret !== undefined) logs.push('=> ' + fmt(ret));
-  parent.postMessage({ type: 'ts-sandbox-result', runId, ok: true, logs }, '*');
-} catch (err) {
-  parent.postMessage({ type: 'ts-sandbox-result', runId, ok: false, logs, error: String(err) }, '*');
+const __pushLog = (prefix, args) => {
+  if (__logs.length >= __MAX_LINES) {
+    __truncated = true;
+    return;
+  }
+  const raw = prefix + args.map(__fmt).join(' ');
+  __logs.push(raw.length > __MAX_CHARS ? raw.slice(0, __MAX_CHARS) + '… [truncated]' : raw);
+};
+const console = Object.freeze({
+  log: (...a) => __pushLog('', a),
+  info: (...a) => __pushLog('', a),
+  warn: (...a) => __pushLog('[warn] ', a),
+  error: (...a) => __pushLog('[error] ', a)
+});
+const __post = self.postMessage.bind(self);
+(async () => {
+${code}
+})()
+  .then(async (ret) => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (ret !== undefined) {
+      __pushLog('=> ', [ret]);
+    }
+    if (__truncated) {
+      __logs.push('[output truncated after ' + __MAX_LINES + ' lines]');
+    }
+    __post({ ok: true, logs: __logs });
+  })
+  .catch((err) => {
+    __post({
+      ok: false,
+      logs: __logs,
+      error: err && err.stack ? String(err.stack) : String(err)
+    });
+  });
+`;
 }
-</script></body></html>`;
+
+function buildSandboxIframeHtml(runId: string, code: string): string {
+  const serializedRunId = serializeForInlineScript(runId);
+  const serializedWorkerSrc = serializeForInlineScript(buildWorkerSource(code));
+  const timeoutMs = EXECUTION_TIMEOUT_MS;
+
+  // Hosted inside <iframe sandbox="allow-scripts"> (NO allow-same-origin -> opaque null origin):
+  // - Zero cookies, zero same-origin API access, zero DOM/storage access
+  // - Strict meta CSP blocks all network egress (connect-src 'none', default-src 'none')
+  // - Dedicated Blob Worker runs user code asynchronously without eval/new Function
+  //   and can be forcefully terminated if the snippet enters an infinite loop.
+  return `<!doctype html>
+<html>
+<head>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; connect-src 'none';">
+</head>
+<body>
+<script>
+(function () {
+  const runId = ${serializedRunId};
+  const workerSource = ${serializedWorkerSrc};
+  let finished = false;
+  let worker = null;
+  let blobUrl = null;
+  let timer = null;
+
+  function finish(payload) {
+    if (finished) return;
+    finished = true;
+    if (timer) clearTimeout(timer);
+    if (worker) {
+      try { worker.terminate(); } catch {}
+    }
+    if (blobUrl) {
+      try { URL.revokeObjectURL(blobUrl); } catch {}
+    }
+    parent.postMessage(Object.assign({ type: 'ts-sandbox-result', runId }, payload), '*');
+  }
+
+  try {
+    const blob = new Blob([workerSource], { type: 'text/javascript' });
+    blobUrl = URL.createObjectURL(blob);
+    worker = new Worker(blobUrl);
+    worker.onmessage = function (ev) {
+      const data = ev && ev.data ? ev.data : {};
+      finish({ ok: Boolean(data.ok), logs: Array.isArray(data.logs) ? data.logs : [], error: data.error });
+    };
+    worker.onerror = function (ev) {
+      if (ev && ev.preventDefault) ev.preventDefault();
+      finish({ ok: false, logs: [], error: (ev && ev.message) ? String(ev.message) : 'Syntax or runtime error in snippet.' });
+    };
+    timer = setTimeout(function () {
+      finish({ ok: false, logs: [], error: 'Execution timed out after 2,000ms (infinite loop terminated).' });
+    }, ${timeoutMs});
+  } catch (err) {
+    finish({ ok: false, logs: [], error: 'Unable to start isolated worker: ' + String(err) });
+  }
+})();
+</script>
+</body>
+</html>`;
 }
 
 export function InteractiveCodeSandbox({ onClose }: { onClose: () => void }) {
   const [code, setCode] = useState(DEFAULT_SNIPPET);
   const [output, setOutput] = useState<string[]>([
-    'Click "Run JS" to execute inside an isolated browser sandbox (no cookies or app DOM access).'
+    'Click "Run JS" to execute inside an opaque-origin sandboxed worker (supports async/await; no cookies, DOM, or network access).'
   ]);
   const [isError, setIsError] = useState(false);
   const [running, setRunning] = useState(false);
-  const [sandboxDoc, setSandboxDoc] = useState<string | null>(null);
+  const [sandboxRun, setSandboxRun] = useState<{ runId: string; srcDoc: string } | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const activeRunIdRef = useRef<string | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const stopSandbox = useCallback(() => {
+    activeRunIdRef.current = null;
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+    setSandboxRun(null);
+    setRunning(false);
+  }, []);
+
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== 'null') {
+        return;
+      }
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) {
+        return;
+      }
       const data = event.data as {
         type?: string;
         runId?: string;
@@ -65,15 +181,11 @@ export function InteractiveCodeSandbox({ onClose }: { onClose: () => void }) {
       if (!data || data.type !== 'ts-sandbox-result') {
         return;
       }
-      if (data.runId !== activeRunIdRef.current) {
+      if (!activeRunIdRef.current || data.runId !== activeRunIdRef.current) {
         return;
       }
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-        timeoutRef.current = null;
-      }
-      setRunning(false);
-      setSandboxDoc(null);
+
+      stopSandbox();
       if (data.ok) {
         setIsError(false);
         setOutput(
@@ -94,28 +206,27 @@ export function InteractiveCodeSandbox({ onClose }: { onClose: () => void }) {
         clearTimeout(timeoutRef.current);
       }
     };
-  }, []);
+  }, [stopSandbox]);
 
   function runCode() {
+    stopSandbox();
     const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     activeRunIdRef.current = runId;
     setRunning(true);
     setIsError(false);
     setOutput(['Running...']);
-    setSandboxDoc(buildSandboxHtml(runId, code));
+    setSandboxRun({
+      runId,
+      srcDoc: buildSandboxIframeHtml(runId, code)
+    });
 
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current);
-    }
     timeoutRef.current = setTimeout(() => {
       if (activeRunIdRef.current === runId) {
-        activeRunIdRef.current = null;
-        setRunning(false);
-        setSandboxDoc(null);
+        stopSandbox();
         setIsError(true);
-        setOutput(['Execution timed out after 2,000ms (infinite loop guard).']);
+        setOutput(['Execution timed out after 2,000ms (infinite loop terminated).']);
       }
-    }, 2000);
+    }, EXECUTION_TIMEOUT_MS + 350);
   }
 
   return (
@@ -127,7 +238,7 @@ export function InteractiveCodeSandbox({ onClose }: { onClose: () => void }) {
             Interactive JS Sandbox
           </span>
           <span className="font-mono text-[10px] text-zinc-500">
-            Isolated iframe · 2s timeout
+            Opaque-origin Worker · async/await · 2s timeout
           </span>
         </div>
         <div className="flex items-center gap-1.5">
@@ -136,6 +247,7 @@ export function InteractiveCodeSandbox({ onClose }: { onClose: () => void }) {
             size="sm"
             variant="ghost"
             onClick={() => {
+              stopSandbox();
               setCode(DEFAULT_SNIPPET);
               setIsError(false);
               setOutput(['Reset to default snippet.']);
@@ -150,7 +262,10 @@ export function InteractiveCodeSandbox({ onClose }: { onClose: () => void }) {
           </Button>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              stopSandbox();
+              onClose();
+            }}
             aria-label="Close code sandbox"
             className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
@@ -168,7 +283,7 @@ export function InteractiveCodeSandbox({ onClose }: { onClose: () => void }) {
           className="min-h-48 w-full resize-y border-b border-zinc-200 bg-zinc-950 p-3.5 font-mono text-xs leading-relaxed text-zinc-100 focus:outline-none lg:border-b-0 lg:border-r dark:border-zinc-800"
         />
         <div
-          className={`code-scroll min-h-48 max-h-72 overflow-y-auto bg-zinc-900 p-3.5 font-mono text-xs leading-relaxed ${
+          className={`scrollbar-dark min-h-48 max-h-72 overflow-y-auto bg-zinc-900 p-3.5 font-mono text-xs leading-relaxed ${
             isError ? 'text-rose-300' : 'text-emerald-300'
           }`}
         >
@@ -180,11 +295,13 @@ export function InteractiveCodeSandbox({ onClose }: { onClose: () => void }) {
         </div>
       </div>
 
-      {sandboxDoc && (
+      {sandboxRun && (
         <iframe
-          title="Isolated JS execution sandbox"
+          key={sandboxRun.runId}
+          ref={iframeRef}
+          title="Opaque-origin JS execution sandbox"
           sandbox="allow-scripts"
-          srcDoc={sandboxDoc}
+          srcDoc={sandboxRun.srcDoc}
           className="hidden"
         />
       )}

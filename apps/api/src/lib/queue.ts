@@ -14,7 +14,17 @@ export const CHAT_POSTPROCESS_QUEUE_NAME = 'chat-postprocess';
 export const NOTIFICATION_QUEUE_NAME = 'notification-dispatch';
 export const PROGRESS_NUDGE_QUEUE_NAME = 'progress-nudge-sweep';
 export const SUBSCRIPTION_LIFECYCLE_QUEUE_NAME = 'subscription-lifecycle-sweep';
+export const LAB_GRADE_QUEUE_NAME = 'lab-grade';
 export const WORKER_HEARTBEAT_KEY = 'ts:worker:heartbeat';
+
+export interface LabGradeJobData {
+  submissionId: string;
+  labId: string;
+  userId: string;
+  repoUrl: string;
+  checkedCount: number;
+  submittedAtIso: string;
+}
 
 export interface IndexChapterJobData {
   courseId: string;
@@ -84,85 +94,74 @@ function buildBullMqConnection(redisUrl: string) {
 
 export const bullMqConnection = buildBullMqConnection(env.REDIS_URL);
 
-export const indexChapterQueue = new Queue<IndexChapterJobData>(
-  INDEX_CHAPTER_QUEUE_NAME,
-  {
+function createToolSchoolQueue<T>(params: {
+  name: string;
+  attempts: number;
+  backoffDelay: number;
+  removeOnComplete: number;
+  removeOnFail: number;
+}): Queue<T> {
+  return new Queue<T>(params.name, {
     connection: bullMqConnection,
     defaultJobOptions: {
-      attempts: 4,
+      attempts: params.attempts,
       backoff: {
         type: 'exponential',
-        delay: 2000
+        delay: params.backoffDelay
       },
-      removeOnComplete: 100,
-      removeOnFail: 200
+      removeOnComplete: params.removeOnComplete,
+      removeOnFail: params.removeOnFail
     }
-  }
-);
+  });
+}
 
-export const chatPostprocessQueue = new Queue<ChatPostprocessJobData>(
-  CHAT_POSTPROCESS_QUEUE_NAME,
-  {
-    connection: bullMqConnection,
-    defaultJobOptions: {
-      attempts: 3,
-      backoff: {
-        type: 'exponential',
-        delay: 2000
-      },
-      removeOnComplete: 200,
-      removeOnFail: 500
-    }
-  }
-);
+export const indexChapterQueue = createToolSchoolQueue<IndexChapterJobData>({
+  name: INDEX_CHAPTER_QUEUE_NAME,
+  attempts: 4,
+  backoffDelay: 2000,
+  removeOnComplete: 100,
+  removeOnFail: 200
+});
 
-export const notificationQueue = new Queue<NotificationJobData>(
-  NOTIFICATION_QUEUE_NAME,
-  {
-    connection: bullMqConnection,
-    defaultJobOptions: {
-      attempts: 4,
-      backoff: {
-        type: 'exponential',
-        delay: 3000
-      },
-      removeOnComplete: 200,
-      removeOnFail: 500
-    }
-  }
-);
+export const chatPostprocessQueue = createToolSchoolQueue<ChatPostprocessJobData>({
+  name: CHAT_POSTPROCESS_QUEUE_NAME,
+  attempts: 3,
+  backoffDelay: 2000,
+  removeOnComplete: 200,
+  removeOnFail: 500
+});
 
-export const progressNudgeQueue = new Queue<ProgressNudgeJobData>(
-  PROGRESS_NUDGE_QUEUE_NAME,
-  {
-    connection: bullMqConnection,
-    defaultJobOptions: {
-      attempts: 3,
-      backoff: {
-        type: 'exponential',
-        delay: 5000
-      },
-      removeOnComplete: 50,
-      removeOnFail: 100
-    }
-  }
-);
+export const notificationQueue = createToolSchoolQueue<NotificationJobData>({
+  name: NOTIFICATION_QUEUE_NAME,
+  attempts: 4,
+  backoffDelay: 3000,
+  removeOnComplete: 200,
+  removeOnFail: 500
+});
 
-export const subscriptionLifecycleQueue = new Queue<SubscriptionLifecycleJobData>(
-  SUBSCRIPTION_LIFECYCLE_QUEUE_NAME,
-  {
-    connection: bullMqConnection,
-    defaultJobOptions: {
-      attempts: 3,
-      backoff: {
-        type: 'exponential',
-        delay: 5000
-      },
-      removeOnComplete: 50,
-      removeOnFail: 100
-    }
-  }
-);
+export const progressNudgeQueue = createToolSchoolQueue<ProgressNudgeJobData>({
+  name: PROGRESS_NUDGE_QUEUE_NAME,
+  attempts: 3,
+  backoffDelay: 5000,
+  removeOnComplete: 50,
+  removeOnFail: 100
+});
+
+export const subscriptionLifecycleQueue = createToolSchoolQueue<SubscriptionLifecycleJobData>({
+  name: SUBSCRIPTION_LIFECYCLE_QUEUE_NAME,
+  attempts: 3,
+  backoffDelay: 5000,
+  removeOnComplete: 50,
+  removeOnFail: 100
+});
+
+export const labGradeQueue = createToolSchoolQueue<LabGradeJobData>({
+  name: LAB_GRADE_QUEUE_NAME,
+  attempts: 3,
+  backoffDelay: 3000,
+  removeOnComplete: 100,
+  removeOnFail: 200
+});
 
 export async function enqueueChapterIndexJob(
   data: IndexChapterJobData
@@ -203,30 +202,78 @@ export async function enqueueNotificationJob(
   return String(job.id);
 }
 
+export async function enqueueLabGradeJob(
+  data: LabGradeJobData
+): Promise<string> {
+  const parsedSubmittedAt = Date.parse(data.submittedAtIso);
+  const timestampPart = Number.isFinite(parsedSubmittedAt)
+    ? parsedSubmittedAt
+    : randomUUID();
+  try {
+    const job = await labGradeQueue.add('grade-lab', data, {
+      jobId: `lab-grade-${data.submissionId}-${timestampPart}`
+    });
+    return String(job.id);
+  } catch (error) {
+    rootLogger.error(
+      { err: error, submissionId: data.submissionId, labId: data.labId, deadLetter: true },
+      'lab_grade_enqueue_failed'
+    );
+    throw error;
+  }
+}
+
+async function runWithCronLock(
+  lockKey: string,
+  fn: () => Promise<void>
+): Promise<void> {
+  const ownerToken = randomUUID();
+  const acquired = await redis.set(lockKey, ownerToken, 'EX', 60, 'NX');
+  if (!acquired) {
+    return;
+  }
+  try {
+    await fn();
+  } finally {
+    await redis
+      .eval(
+        "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+        1,
+        lockKey,
+        ownerToken
+      )
+      .catch(() => undefined);
+  }
+}
+
 export async function registerProgressNudgeSchedule(): Promise<void> {
-  await progressNudgeQueue.upsertJobScheduler(
-    'progress-nudge-daily',
-    {
-      pattern: env.PROGRESS_NUDGE_CRON
-    },
-    {
-      name: 'run-progress-nudge-sweep',
-      data: { triggeredBy: 'cron' }
-    }
-  );
+  await runWithCronLock('ts:lock:cron:progress-nudge', async () => {
+    await progressNudgeQueue.upsertJobScheduler(
+      'progress-nudge-daily',
+      {
+        pattern: env.PROGRESS_NUDGE_CRON
+      },
+      {
+        name: 'run-progress-nudge-sweep',
+        data: { triggeredBy: 'cron' }
+      }
+    );
+  });
 }
 
 export async function registerSubscriptionLifecycleSchedule(): Promise<void> {
-  await subscriptionLifecycleQueue.upsertJobScheduler(
-    'subscription-lifecycle-daily',
-    {
-      pattern: env.SUBSCRIPTION_LIFECYCLE_CRON
-    },
-    {
-      name: 'run-subscription-lifecycle-sweep',
-      data: { triggeredBy: 'cron' }
-    }
-  );
+  await runWithCronLock('ts:lock:cron:subscription-lifecycle', async () => {
+    await subscriptionLifecycleQueue.upsertJobScheduler(
+      'subscription-lifecycle-daily',
+      {
+        pattern: env.SUBSCRIPTION_LIFECYCLE_CRON
+      },
+      {
+        name: 'run-subscription-lifecycle-sweep',
+        data: { triggeredBy: 'cron' }
+      }
+    );
+  });
 }
 
 export function startWorkerHeartbeat(workerName: string): () => void {

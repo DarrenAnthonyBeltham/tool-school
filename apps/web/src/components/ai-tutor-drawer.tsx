@@ -9,9 +9,26 @@ import {
   type PlanTier
 } from '@tool-school/shared';
 import { Badge, Button } from '@tool-school/ui';
-import { History, Loader2, Lock, Plus, Sparkles, X } from 'lucide-react';
+import {
+  ArrowDown,
+  History,
+  Loader2,
+  Lock,
+  MessageSquareText,
+  Plus,
+  RotateCcw,
+  X
+} from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent
+} from 'react';
 import { useTutorChat } from '@/hooks/use-tutor-chat';
 import { ChatInput } from './chat/chat-input';
 import { ChatMessages } from './chat/chat-messages';
@@ -30,19 +47,43 @@ const STUDY_MODE_OPTIONS: Array<{
 const MIN_DRAWER_WIDTH = 340;
 const MAX_DRAWER_WIDTH = 620;
 const DEFAULT_DRAWER_WIDTH = 384;
+const PINNED_BOTTOM_THRESHOLD_PX = 72;
 
-function parseErrorMessage(error: Error): string {
+interface ParsedTutorError {
+  code: string | null;
+  message: string;
+  retryAfterSec: number | null;
+}
+
+function parseStructuredError(error: Error): ParsedTutorError {
   try {
     const parsed = JSON.parse(error.message) as {
-      error?: { message?: string };
+      error?: {
+        code?: unknown;
+        message?: unknown;
+        details?: { retryAfterSec?: unknown };
+      };
     };
-    if (parsed.error?.message) {
-      return parsed.error.message;
-    }
+    const code = typeof parsed.error?.code === 'string' ? parsed.error.code : null;
+    const message =
+      typeof parsed.error?.message === 'string' &&
+      parsed.error.message.trim().length > 0
+        ? parsed.error.message
+        : error.message;
+    const rawRetry = parsed.error?.details?.retryAfterSec;
+    const retryAfterSec =
+      typeof rawRetry === 'number' && Number.isFinite(rawRetry) && rawRetry > 0
+        ? Math.ceil(rawRetry)
+        : null;
+
+    return { code, message, retryAfterSec };
   } catch {
-    return error.message;
+    return {
+      code: null,
+      message: error.message || 'Unable to reach the course tutor.',
+      retryAfterSec: null
+    };
   }
-  return error.message;
 }
 
 export function AiTutorDrawer({
@@ -79,10 +120,18 @@ export function AiTutorDrawer({
   onClose?: () => void;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const isPinnedToBottomRef = useRef(true);
+  const selectedSnippetRef = useRef(selectedSnippet);
+  selectedSnippetRef.current = selectedSnippet;
+  const onClearSnippetRef = useRef(onClearSnippet);
+  onClearSnippetRef.current = onClearSnippet;
+
   const [studyMode, setStudyMode] = useState<AiStudyMode>('STANDARD');
   const [lockedModeHint, setLockedModeHint] = useState<string | null>(null);
   const [showThreads, setShowThreads] = useState(false);
   const [drawerWidth, setDrawerWidth] = useState(DEFAULT_DRAWER_WIDTH);
+  const [isPinnedToBottom, setIsPinnedToBottom] = useState(true);
+  const [retryCountdown, setRetryCountdown] = useState(0);
 
   const plan = getPlanDefinition(planTier);
 
@@ -100,7 +149,10 @@ export function AiTutorDrawer({
     isLoadingThreads,
     activeThreadId,
     latestAssistantMessageId,
+    persistedIdByClientId,
     feedbackByMessageId,
+    sourcesByMessageId,
+    groundingByMessageId,
     remainingMonthlyQuota,
     latestSources,
     lastFocused3dNode,
@@ -124,6 +176,35 @@ export function AiTutorDrawer({
 
   const isStreaming = status === 'submitted' || status === 'streaming';
 
+  const parsedError = useMemo(
+    () => (error ? parseStructuredError(error) : null),
+    [error]
+  );
+
+  useEffect(() => {
+    if (!parsedError || parsedError.code !== 'RATE_LIMITED') {
+      setRetryCountdown(0);
+      return;
+    }
+
+    const initialSeconds = parsedError.retryAfterSec ?? 30;
+    setRetryCountdown(initialSeconds);
+
+    const timer = window.setInterval(() => {
+      setRetryCountdown((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(timer);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [parsedError]);
+
   useEffect(() => {
     if (
       !pendingPrompt ||
@@ -135,7 +216,14 @@ export function AiTutorDrawer({
     }
     const promptToSend = pendingPrompt;
     onPendingPromptConsumed?.();
+    isPinnedToBottomRef.current = true;
+    setIsPinnedToBottom(true);
     void append({ role: 'user', content: promptToSend });
+    if (selectedSnippetRef.current) {
+      queueMicrotask(() => {
+        onClearSnippetRef.current();
+      });
+    }
   }, [
     append,
     hasActiveEnrollment,
@@ -146,10 +234,77 @@ export function AiTutorDrawer({
   ]);
 
   useEffect(() => {
-    if (scrollRef.current) {
+    if (isPinnedToBottomRef.current && scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages, isStreaming]);
+
+  function handleScroll() {
+    const el = scrollRef.current;
+    if (!el) {
+      return;
+    }
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const pinned = distanceFromBottom < PINNED_BOTTOM_THRESHOLD_PX;
+    if (pinned !== isPinnedToBottomRef.current) {
+      isPinnedToBottomRef.current = pinned;
+      setIsPinnedToBottom(pinned);
+    }
+  }
+
+  function scrollToBottom() {
+    isPinnedToBottomRef.current = true;
+    setIsPinnedToBottom(true);
+    const el = scrollRef.current;
+    if (el) {
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: prefersReducedMotion ? 'auto' : 'smooth'
+      });
+    }
+  }
+
+  function handleResizeKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+      return;
+    }
+    event.preventDefault();
+    const step = event.shiftKey ? 48 : 16;
+    const delta = event.key === 'ArrowLeft' ? step : -step;
+    const maxAllowed = Math.min(
+      MAX_DRAWER_WIDTH,
+      Math.max(MIN_DRAWER_WIDTH, window.innerWidth - 768)
+    );
+    setDrawerWidth((previous) =>
+      Math.min(maxAllowed, Math.max(MIN_DRAWER_WIDTH, previous + delta))
+    );
+  }
+
+  function handleChatFormSubmit(event: FormEvent<HTMLFormElement>) {
+    isPinnedToBottomRef.current = true;
+    setIsPinnedToBottom(true);
+    handleSubmit(event);
+    if (selectedSnippet) {
+      queueMicrotask(() => {
+        onClearSnippet();
+      });
+    }
+  }
+
+  function handleQuickPromptClick(prompt: string) {
+    isPinnedToBottomRef.current = true;
+    setIsPinnedToBottom(true);
+    void append({ role: 'user', content: prompt });
+    if (selectedSnippet) {
+      queueMicrotask(() => {
+        onClearSnippet();
+      });
+    }
+  }
 
   function startResize(event: ReactMouseEvent<HTMLDivElement>) {
     event.preventDefault();
@@ -158,8 +313,12 @@ export function AiTutorDrawer({
 
     const onMouseMove = (moveEvent: MouseEvent) => {
       const delta = startX - moveEvent.clientX;
-      const nextWidth = Math.min(
+      const maxAllowed = Math.min(
         MAX_DRAWER_WIDTH,
+        Math.max(MIN_DRAWER_WIDTH, window.innerWidth - 768)
+      );
+      const nextWidth = Math.min(
+        maxAllowed,
         Math.max(MIN_DRAWER_WIDTH, startWidth + delta)
       );
       setDrawerWidth(nextWidth);
@@ -199,32 +358,46 @@ export function AiTutorDrawer({
               'Show the full chapter outline of this course.'
             ];
 
+  const showUpgradeLink =
+    parsedError?.code === 'QUOTA_EXCEEDED' || parsedError?.code === 'FORBIDDEN';
+  const isRateLimited = parsedError?.code === 'RATE_LIMITED';
+
   return (
     <aside
       data-tutor-width=""
       style={{ '--tutor-width': `${drawerWidth}px` } as React.CSSProperties}
-      className="fixed inset-y-14 right-0 z-30 flex w-full max-w-sm shrink-0 flex-col border-l border-zinc-200 bg-white shadow-xl lg:relative lg:inset-auto lg:z-auto lg:max-w-none lg:shadow-none dark:border-zinc-800 dark:bg-zinc-950"
+      className="fixed top-14 bottom-0 right-0 z-30 flex w-full max-w-sm shrink-0 flex-col border-l border-black/10 bg-[#fdfcf9] lg:relative lg:inset-auto lg:z-auto lg:max-w-none dark:border-white/10 dark:bg-[#1b1d20]"
     >
       <style>{`@media (min-width: 1024px) { aside[data-tutor-width] { width: var(--tutor-width); } }`}</style>
       <div className="flex h-full w-full flex-col">
         <div
           role="separator"
           aria-orientation="vertical"
-          aria-label="Resize AI Tutor drawer"
+          aria-label="Resize course tutor drawer"
+          aria-valuenow={Math.round(drawerWidth)}
+          aria-valuemin={MIN_DRAWER_WIDTH}
+          aria-valuemax={MAX_DRAWER_WIDTH}
+          tabIndex={0}
           onMouseDown={startResize}
-          className="hidden lg:block lg:absolute lg:inset-y-0 lg:-left-1 lg:z-10 lg:w-2 lg:cursor-col-resize hover:bg-indigo-500/20"
+          onKeyDown={handleResizeKeyDown}
+          className="hidden lg:block lg:absolute lg:inset-y-0 lg:-left-1 lg:z-10 lg:w-2 lg:cursor-col-resize hover:bg-[#1d4ed8]/20 focus-visible:bg-[#1d4ed8]/30 focus-visible:outline-none dark:hover:bg-[#60a5fa]/20 dark:focus-visible:bg-[#60a5fa]/30"
         />
 
-        <div className="border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+        <div className="border-b border-black/10 px-4 py-3 dark:border-white/10">
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-sm font-semibold text-zinc-900 dark:text-zinc-50">
-              <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-              Course AI Tutor
+            <span className="flex items-center gap-2 text-sm font-medium text-[#1a1917] dark:text-[#eceae4]">
+              <MessageSquareText
+                className="h-4 w-4 text-[#1d4ed8] dark:text-[#60a5fa]"
+                strokeWidth={1.5}
+              />
+              Course tutor
             </span>
             <div className="flex items-center gap-1">
               <Badge variant="accent">{plan.entitlements.ragTopK}x RAG</Badge>
               {remainingMonthlyQuota !== null && (
-                <Badge variant="neutral">{remainingMonthlyQuota} left</Badge>
+                <Badge variant="neutral">
+                  <span className="tabular-nums">{remainingMonthlyQuota}</span> left
+                </Badge>
               )}
               {isAuthenticated && hasActiveEnrollment && (
                 <>
@@ -233,15 +406,17 @@ export function AiTutorDrawer({
                     aria-label="Toggle thread history"
                     title="Saved threads"
                     onClick={() => setShowThreads((prev) => !prev)}
-                    className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors ${
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-xs transition-colors ${
                       showThreads
-                        ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300'
-                        : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200'
+                        ? 'bg-[#efeae0] text-[#1a1917] dark:bg-[#24262b] dark:text-[#eceae4]'
+                        : 'text-[#6f6a63] hover:bg-[#efeae0] hover:text-[#1a1917] dark:text-[#848078] dark:hover:bg-[#24262b] dark:hover:text-[#eceae4]'
                     }`}
                   >
-                    <History className="h-3.5 w-3.5" />
+                    <History className="h-4 w-4" strokeWidth={1.5} />
                     {threads.length > 0 && (
-                      <span className="font-mono text-[10px]">{threads.length}</span>
+                      <span className="font-mono text-xs tabular-nums">
+                        {threads.length}
+                      </span>
                     )}
                   </button>
                   <button
@@ -250,34 +425,36 @@ export function AiTutorDrawer({
                     title="New chat"
                     disabled={isStreaming}
                     onClick={() => {
+                      isPinnedToBottomRef.current = true;
+                      setIsPinnedToBottom(true);
                       startNewThread();
                       setShowThreads(false);
                     }}
-                    className="cursor-pointer rounded-md p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-50 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                    className="cursor-pointer rounded-md p-1 text-[#6f6a63] transition-colors hover:bg-[#efeae0] hover:text-[#1a1917] disabled:opacity-50 dark:text-[#848078] dark:hover:bg-[#24262b] dark:hover:text-[#eceae4]"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-4 w-4" strokeWidth={1.5} />
                   </button>
                 </>
               )}
               {onClose && (
                 <button
                   type="button"
-                  aria-label="Close AI Tutor"
+                  aria-label="Close course tutor"
                   onClick={onClose}
-                  className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 lg:hidden dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                  className="cursor-pointer rounded-md p-1 text-[#6f6a63] transition-colors hover:bg-[#efeae0] hover:text-[#1a1917] lg:hidden dark:text-[#848078] dark:hover:bg-[#24262b] dark:hover:text-[#eceae4]"
                 >
-                  <X className="h-4 w-4" />
+                  <X className="h-4 w-4" strokeWidth={1.5} />
                 </button>
               )}
             </div>
           </div>
-          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-xs text-[#6f6a63] dark:text-[#848078]">
             Grounded exclusively in indexed chapters of {courseTitle}.
           </p>
 
           {isAuthenticated && hasActiveEnrollment && (
             <div className="mt-3 space-y-2">
-              <div className="grid grid-cols-3 gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-zinc-800 dark:bg-zinc-900">
+              <div className="grid grid-cols-3 gap-1 rounded-lg border border-black/10 bg-[#f2efe9] p-1 dark:border-white/10 dark:bg-[#101113]">
                 {STUDY_MODE_OPTIONS.map((option) => {
                   const unlocked = canUseStudyMode(planTier, option.mode);
                   const isSelected = studyMode === option.mode;
@@ -295,15 +472,17 @@ export function AiTutorDrawer({
                         setLockedModeHint(null);
                         setStudyMode(option.mode);
                       }}
-                      className={`flex cursor-pointer items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                      className={`flex cursor-pointer items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors ${
                         isSelected
-                          ? 'bg-white text-indigo-700 shadow-xs dark:bg-zinc-800 dark:text-indigo-300'
+                          ? 'border-black/10 bg-[#fdfcf9] text-[#1d4ed8] dark:border-white/10 dark:bg-[#24262b] dark:text-[#60a5fa]'
                           : unlocked
-                            ? 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-                            : 'text-zinc-400 hover:text-zinc-600 dark:text-zinc-500'
+                            ? 'border-transparent text-[#57534e] hover:text-[#1a1917] dark:text-[#a4a096] dark:hover:text-[#eceae4]'
+                            : 'border-transparent text-[#6f6a63] hover:text-[#1a1917] dark:text-[#848078] dark:hover:text-[#eceae4]'
                       }`}
                     >
-                      {!unlocked && <Lock className="h-2.5 w-2.5 shrink-0" />}
+                      {!unlocked && (
+                        <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+                      )}
                       <span>{option.label}</span>
                     </button>
                   );
@@ -311,11 +490,11 @@ export function AiTutorDrawer({
               </div>
 
               {lockedModeHint && (
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1.5 text-[11px] text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#1d4ed8]/20 bg-[#1d4ed8]/5 px-2.5 py-2 text-xs text-[#1a1917] dark:border-[#60a5fa]/25 dark:bg-[#60a5fa]/10 dark:text-[#eceae4]">
                   <span>{lockedModeHint}</span>
                   <Link
                     href="/pricing"
-                    className="shrink-0 font-semibold text-indigo-700 underline dark:text-indigo-300"
+                    className="shrink-0 font-medium text-[#1d4ed8] underline underline-offset-2 dark:text-[#60a5fa]"
                   >
                     Upgrade
                   </Link>
@@ -327,14 +506,16 @@ export function AiTutorDrawer({
 
         {!isAuthenticated || !hasActiveEnrollment ? (
           <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
-            <Lock className="h-6 w-6 text-zinc-400" />
-            <p className="mt-3 text-sm font-medium text-zinc-900 dark:text-zinc-100">
-              Enrollment Required
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-black/10 bg-[#f2efe9] text-[#57534e] dark:border-white/10 dark:bg-[#101113] dark:text-[#a4a096]">
+              <Lock className="h-4 w-4" strokeWidth={1.5} />
+            </div>
+            <p className="mt-3 text-sm font-medium text-[#1a1917] dark:text-[#eceae4]">
+              Enrollment required
             </p>
-            <p className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+            <p className="mt-1 text-xs leading-relaxed text-[#57534e] dark:text-[#a4a096]">
               {isAuthenticated
-                ? 'Purchase this playbook to ask the course-scoped AI Tutor questions and receive cited explanations.'
-                : 'Sign in and enroll in this course to unlock the AI Tutor.'}
+                ? 'Purchase this playbook to ask the course-scoped tutor questions and receive cited explanations.'
+                : 'Sign in and enroll in this course to unlock the course tutor.'}
             </p>
             <Button size="sm" className="mt-4" asChild>
               <Link
@@ -344,7 +525,7 @@ export function AiTutorDrawer({
                     : `/login?next=/learn/${courseSlug}`
                 }
               >
-                {isAuthenticated ? 'Unlock Course' : 'Sign In'}
+                {isAuthenticated ? 'Unlock course' : 'Sign in'}
               </Link>
             </Button>
           </div>
@@ -358,10 +539,14 @@ export function AiTutorDrawer({
                 isLoading={isLoadingThreads}
                 isMutating={isMutatingThread}
                 onSelectThread={(threadId) => {
+                  isPinnedToBottomRef.current = true;
+                  setIsPinnedToBottom(true);
                   void selectThread(threadId);
                   setShowThreads(false);
                 }}
                 onNewThread={() => {
+                  isPinnedToBottomRef.current = true;
+                  setIsPinnedToBottom(true);
                   startNewThread();
                   setShowThreads(false);
                 }}
@@ -370,63 +555,121 @@ export function AiTutorDrawer({
               />
             )}
 
-            <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4">
-              {isLoadingMessages ? (
-                <div className="flex items-center justify-center gap-2 py-12 text-xs text-zinc-500">
-                  <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
-                  Loading conversation...
-                </div>
-              ) : messages.length === 0 ? (
-                <div className="space-y-3 pt-2">
-                  <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-                    Ask anything about the chapters in this course. Click any inline{' '}
-                    <span className="font-mono text-indigo-600 dark:text-indigo-400">
-                      [Chapter X: ...]
-                    </span>{' '}
-                    citation or source chip to jump directly to the source section.
-                  </p>
-                  <div className="flex flex-col gap-2">
-                    {quickPrompts.map((prompt) => (
-                      <button
-                        key={prompt}
-                        type="button"
-                        disabled={isStreaming}
-                        onClick={() => void append({ role: 'user', content: prompt })}
-                        className="cursor-pointer rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-left text-xs text-zinc-700 transition-colors hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-indigo-500/40"
-                      >
-                        {prompt}
-                      </button>
-                    ))}
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              <div
+                ref={scrollRef}
+                onScroll={handleScroll}
+                className="flex-1 space-y-4 overflow-y-auto p-4"
+              >
+                {isLoadingMessages ? (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="flex items-center justify-center gap-2 py-12 text-xs text-[#6f6a63] dark:text-[#848078]"
+                  >
+                    <Loader2
+                      className="motion-reduce:animate-none h-4 w-4 animate-spin text-[#1d4ed8] dark:text-[#60a5fa]"
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                    />
+                    Loading conversation...
                   </div>
-                </div>
-              ) : (
-                <ChatMessages
-                  messages={messages}
-                  studyMode={studyMode}
-                  isStreaming={isStreaming}
-                  latestSources={latestSources}
-                  lastFocused3dNode={lastFocused3dNode}
-                  latestAssistantMessageId={latestAssistantMessageId}
-                  feedbackByMessageId={feedbackByMessageId}
-                  isSubmittingFeedback={isSubmittingFeedback}
-                  onSelectChapterByPosition={onSelectChapterByPosition}
-                  onSelectCitation={onSelectCitation}
-                  onRegenerate={() => void reload()}
-                  onSubmitFeedback={submitFeedback}
-                />
-              )}
+                ) : messages.length === 0 ? (
+                  <div className="space-y-3 pt-2">
+                    <p className="text-xs leading-relaxed text-[#57534e] dark:text-[#a4a096]">
+                      Ask anything about the chapters in this course. Click any inline{' '}
+                      <span className="font-mono text-[#1d4ed8] dark:text-[#60a5fa]">
+                        [Chapter X: ...]
+                      </span>{' '}
+                      citation or source chip to jump directly to the source section.
+                    </p>
+                    <div className="flex flex-col gap-2">
+                      {quickPrompts.map((prompt) => (
+                        <button
+                          key={prompt}
+                          type="button"
+                          disabled={isStreaming}
+                          onClick={() => handleQuickPromptClick(prompt)}
+                          className="cursor-pointer rounded-lg border border-black/10 bg-[#f8f6f1] px-3 py-2 text-left text-xs text-[#1a1917] transition-colors hover:border-[#1d4ed8]/40 hover:bg-[#efeae0] disabled:opacity-50 dark:border-white/10 dark:bg-[#151618] dark:text-[#eceae4] dark:hover:border-[#60a5fa]/40 dark:hover:bg-[#24262b]"
+                        >
+                          {prompt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <ChatMessages
+                    messages={messages}
+                    studyMode={studyMode}
+                    status={status}
+                    isStreaming={isStreaming}
+                    latestSources={latestSources}
+                    sourcesByMessageId={sourcesByMessageId}
+                    groundingByMessageId={groundingByMessageId}
+                    persistedIdByClientId={persistedIdByClientId}
+                    lastFocused3dNode={lastFocused3dNode}
+                    latestAssistantMessageId={latestAssistantMessageId}
+                    feedbackByMessageId={feedbackByMessageId}
+                    isSubmittingFeedback={isSubmittingFeedback}
+                    onSelectChapterByPosition={onSelectChapterByPosition}
+                    onSelectCitation={onSelectCitation}
+                    onRegenerate={() => void reload()}
+                    onSubmitFeedback={submitFeedback}
+                  />
+                )}
 
-              {(error || threadError) && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-                  <p>{error ? parseErrorMessage(error) : threadError}</p>
-                  {error && (
-                    <Link
-                      href="/pricing"
-                      className="mt-1.5 inline-block font-medium underline"
-                    >
-                      Compare AI plans &amp; upgrade in /pricing
-                    </Link>
-                  )}
+                {(parsedError || threadError) && (
+                  <div
+                    role="alert"
+                    aria-live="assertive"
+                    className="rounded-lg border border-rose-300/60 bg-rose-50 px-3 py-2.5 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200"
+                  >
+                    <p className="leading-relaxed">
+                      {parsedError ? parsedError.message : threadError}
+                    </p>
+                    {parsedError && showUpgradeLink && (
+                      <Link
+                        href="/pricing"
+                        className="mt-2 inline-block font-medium text-[#1d4ed8] underline underline-offset-2 dark:text-[#60a5fa]"
+                      >
+                        Compare AI plans &amp; upgrade
+                      </Link>
+                    )}
+                    {parsedError && !showUpgradeLink && (
+                      <div className="mt-2">
+                        <button
+                          type="button"
+                          disabled={
+                            isStreaming || (isRateLimited && retryCountdown > 0)
+                          }
+                          onClick={() => void reload()}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-black/15 bg-[#fdfcf9] px-2.5 py-1 text-xs font-medium tabular-nums text-[#1a1917] transition-colors hover:bg-[#efeae0] disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/15 dark:bg-[#1b1d20] dark:text-[#eceae4] dark:hover:bg-[#24262b]"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
+                          {isRateLimited && retryCountdown > 0
+                            ? `Retry in ${retryCountdown}s`
+                            : 'Retry'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {!isPinnedToBottom && messages.length > 0 && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-4"
+                >
+                  <button
+                    type="button"
+                    onClick={scrollToBottom}
+                    className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-black/15 bg-[#fdfcf9] px-3 py-1.5 text-xs font-medium text-[#1a1917] transition-colors hover:bg-[#efeae0] dark:border-white/15 dark:bg-[#1b1d20] dark:text-[#eceae4] dark:hover:bg-[#24262b]"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    Jump to latest
+                  </button>
                 </div>
               )}
             </div>
@@ -434,7 +677,7 @@ export function AiTutorDrawer({
             <ChatInput
               value={input}
               onChange={handleInputChange}
-              onSubmit={handleSubmit}
+              onSubmit={handleChatFormSubmit}
               onStop={() => stop()}
               isStreaming={isStreaming}
               studyMode={studyMode}

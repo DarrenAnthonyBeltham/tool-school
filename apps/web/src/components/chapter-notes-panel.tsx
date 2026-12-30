@@ -36,10 +36,15 @@ export function ChapterNotesPanel({
   useEffect(() => {
     setDraft(initialNoteMd);
     setSavedSnapshot(initialNoteMd);
+  }, [initialNoteMd]);
+
+  useEffect(() => {
     setIsOpen(Boolean(initialNoteMd.trim()));
     setStatusText(null);
     setErrorText(null);
-  }, [chapterId, initialNoteMd]);
+    // Reset banner & panel open state only when switching chapters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chapterId]);
 
   const isDirty = draft !== savedSnapshot;
 

@@ -1,4 +1,4 @@
-import { courses, orders } from '@tool-school/db';
+import { courses, enrollments, orders, promoCodes } from '@tool-school/db';
 import {
   AppError,
   formatSubscriptionOrderLabel,
@@ -104,11 +104,21 @@ billingOrderRoutes.post('/orders/:orderId/verify', requireAuth, async (c) => {
         settlePendingOrderInTx(tx, {
           order: record.order,
           providerRef: providerCheck.providerRef,
+          expectedGrossAmountIdr: providerCheck.grossAmountIdr,
           recipientName: user.name
         })
       );
       await runPostSettlementSideEffects(settlement);
-      currentStatus = 'PAID';
+      if (settlement.transitioned) {
+        currentStatus = 'PAID';
+      } else {
+        const refreshed = await db
+          .select({ status: orders.status })
+          .from(orders)
+          .where(eq(orders.id, record.order.id))
+          .limit(1);
+        currentStatus = refreshed[0]?.status ?? currentStatus;
+      }
     }
   }
 
@@ -133,7 +143,8 @@ billingOrderRoutes.post('/orders/:orderId/retry', requireAuth, async (c) => {
   const rows = await db
     .select({
       order: orders,
-      courseTitle: courses.title
+      courseTitle: courses.title,
+      courseStatus: courses.status
     })
     .from(orders)
     .leftJoin(courses, eq(orders.courseId, courses.id))
@@ -147,6 +158,70 @@ billingOrderRoutes.post('/orders/:orderId/retry', requireAuth, async (c) => {
 
   if (record.order.status !== 'PENDING') {
     throw new AppError('CONFLICT', 409, 'Only pending orders can be resumed');
+  }
+
+  const preRetryCheck = await checkOrderSettledWithProvider(record.order);
+  if (preRetryCheck.settled) {
+    const settlement = await db.transaction(async (tx) =>
+      settlePendingOrderInTx(tx, {
+        order: record.order,
+        providerRef: preRetryCheck.providerRef,
+        expectedGrossAmountIdr: preRetryCheck.grossAmountIdr,
+        recipientName: user.name
+      })
+    );
+    await runPostSettlementSideEffects(settlement);
+    throw new AppError(
+      'CONFLICT',
+      409,
+      'This order was already paid and has just been confirmed on your account. Refresh Billing to access it.'
+    );
+  }
+
+  if (record.order.orderType === 'COURSE_PURCHASE' && record.order.courseId) {
+    if (record.courseStatus !== 'PUBLISHED') {
+      throw new AppError('CONFLICT', 409, 'This course is no longer available for purchase');
+    }
+
+    const existingEnrollment = await db
+      .select({ id: enrollments.id })
+      .from(enrollments)
+      .where(
+        and(
+          eq(enrollments.userId, user.id),
+          eq(enrollments.courseId, record.order.courseId),
+          eq(enrollments.status, 'ACTIVE')
+        )
+      )
+      .limit(1);
+
+    if (existingEnrollment[0]) {
+      throw new AppError('CONFLICT', 409, 'You are already enrolled in this course');
+    }
+  }
+
+  if (record.order.promoCode) {
+    const promoRows = await db
+      .select({
+        isActive: promoCodes.isActive,
+        expiresAt: promoCodes.expiresAt
+      })
+      .from(promoCodes)
+      .where(eq(promoCodes.code, record.order.promoCode))
+      .limit(1);
+
+    const promo = promoRows[0];
+    if (
+      !promo ||
+      !promo.isActive ||
+      (promo.expiresAt && promo.expiresAt.getTime() <= Date.now())
+    ) {
+      throw new AppError(
+        'CONFLICT',
+        409,
+        'The promo code on this pending order has expired. Please start a new checkout.'
+      );
+    }
   }
 
   const provider = getPaymentProvider();

@@ -5,7 +5,7 @@ import {
   Clock,
   Eye,
   Lock,
-  Sparkles,
+  MessageSquareText,
   Star,
   Users,
   Wrench
@@ -16,7 +16,7 @@ import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { CourseAccessCta } from '@/components/course-access-cta';
 import { LazyCourseReviews } from '@/components/lazy-course-reviews';
-import { AmbientAurora, MotionReveal } from '@/components/motion-primitives';
+import { MotionReveal } from '@/components/motion-primitives';
 import { apiPublicServerFetch } from '@/lib/api-server';
 import type { CourseDetailResponse } from '@/lib/api-types';
 import { getCategoryVisualTheme, getInitials } from '@/lib/course-visuals';
@@ -125,27 +125,20 @@ export default async function CourseDetailPage({
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(courseJsonLd) }}
       />
 
-      {/* Atmospheric Course Hero Band */}
-      <section
-        className={`relative overflow-hidden border-b border-zinc-200/80 bg-gradient-to-br dark:border-zinc-800/80 ${theme.bannerGradient}`}
-      >
-        <AmbientAurora variant="compact" />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-grid-subtle [mask-image:linear-gradient(to_bottom,white,transparent_95%)]"
-        />
-        <div className="animate-hero-enter relative mx-auto max-w-6xl px-4 pb-10 pt-8 sm:px-6">
+      {/* Course Hero Band */}
+      <section className="border-b border-black/10 bg-[#f2efe9] dark:border-white/10 dark:bg-[#101113]">
+        <div className="animate-hero-enter mx-auto max-w-6xl px-4 pb-10 pt-8 sm:px-6">
           <nav
             aria-label="Breadcrumb"
-            className="mb-5 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400"
+            className="mb-5 flex flex-wrap items-center gap-1.5 text-xs text-[#6f6a63] dark:text-[#848078]"
           >
-            <Link href="/courses" className="hover:text-zinc-900 dark:hover:text-zinc-100">
+            <Link href="/courses" className="hover:text-[#1a1917] dark:hover:text-[#eceae4]">
               Courses
             </Link>
-            <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />
+            <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.5} />
             <Link
               href={`/courses?category=${encodeURIComponent(course.category)}`}
-              className="hover:text-zinc-900 dark:hover:text-zinc-100"
+              className="hover:text-[#1a1917] dark:hover:text-[#eceae4]"
             >
               {course.category}
             </Link>
@@ -153,40 +146,38 @@ export default async function CourseDetailPage({
 
           <div className="max-w-3xl space-y-4">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="neutral">{course.category}</Badge>
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-black/10 bg-[#fdfcf9] px-2.5 py-0.5 text-xs font-medium text-[#57534e] dark:border-white/10 dark:bg-[#1b1d20] dark:text-[#a4a096]">
+                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${theme.dotColor}`} />
+                {course.category}
+              </span>
               <Badge variant="accent">{formatCourseLevel(course.level)}</Badge>
-              {course.priceIdr <= 0 && (
-                <Badge variant="success">
-                  <Sparkles className="h-3 w-3" />
-                  Free Starter Playbook
-                </Badge>
-              )}
+              {course.priceIdr <= 0 && <Badge variant="success">Free starter playbook</Badge>}
             </div>
 
-            <h1 className="text-2xl font-extrabold tracking-tight text-zinc-900 sm:text-3xl lg:text-4xl dark:text-zinc-50">
+            <h1 className="font-display text-3xl font-normal leading-[1.1] tracking-[-0.025em] text-[#1a1917] sm:text-4xl lg:text-[2.65rem] dark:text-[#eceae4]">
               {course.title}
             </h1>
 
-            <p className="text-base leading-relaxed text-zinc-600 dark:text-zinc-300">
+            <p className="text-base leading-relaxed text-[#57534e] dark:text-[#a4a096]">
               {course.summary}
             </p>
 
-            <div className="flex flex-wrap items-center gap-4 pt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            <div className="flex flex-wrap items-center gap-4 pt-1 text-sm text-[#57534e] dark:text-[#a4a096]">
               <Link
                 href={`/u/${course.creatorId}`}
-                className="inline-flex items-center gap-2 rounded-full border border-zinc-200/80 bg-white/80 py-1 pl-1 pr-3 text-xs font-medium text-zinc-900 shadow-2xs transition-colors hover:border-indigo-300 hover:text-indigo-700 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-100 dark:hover:border-indigo-500/40 dark:hover:text-indigo-300"
+                className="inline-flex items-center gap-2 rounded-full border border-black/10 bg-[#fdfcf9] py-1 pl-1 pr-3 text-xs font-medium text-[#1a1917] transition-colors hover:border-black/25 hover:text-[#1d4ed8] dark:border-white/10 dark:bg-[#1b1d20] dark:text-[#eceae4] dark:hover:border-white/25 dark:hover:text-[#60a5fa]"
               >
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 font-mono text-[10px] font-semibold text-white">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#1a1917] font-mono text-[11px] font-medium text-[#f8f6f1] dark:bg-[#eceae4] dark:text-[#151618]">
                   {getInitials(course.creatorName)}
                 </span>
                 <span>{course.creatorName}</span>
               </Link>
 
               {reviewSummary.reviewCount > 0 && reviewSummary.averageRating !== null && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                  <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-[#1a1917] tabular-nums dark:text-[#eceae4]">
+                  <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" aria-hidden="true" />
                   {reviewSummary.averageRating.toFixed(1)}{' '}
-                  <span className="font-normal text-zinc-500">
+                  <span className="font-normal text-[#6f6a63] dark:text-[#848078]">
                     ({reviewSummary.reviewCount}{' '}
                     {reviewSummary.reviewCount === 1 ? 'review' : 'reviews'})
                   </span>
@@ -194,37 +185,54 @@ export default async function CourseDetailPage({
               )}
 
               {enrolledCount > 0 && (
-                <span className="inline-flex items-center gap-1.5 text-xs">
-                  <Users className="h-3.5 w-3.5 text-zinc-400" />
+                <span className="inline-flex items-center gap-1.5 text-xs tabular-nums">
+                  <Users className="h-3.5 w-3.5 text-[#6f6a63] dark:text-[#848078]" strokeWidth={1.5} />
                   {enrolledCount} enrolled {enrolledCount === 1 ? 'engineer' : 'engineers'}
                 </span>
               )}
             </div>
           </div>
 
+          {/* Mobile & Tablet Inline Access Card (visible below lg) */}
+          <div className="mt-6 rounded-xl border border-black/10 bg-[#fdfcf9] p-4 lg:hidden dark:border-white/10 dark:bg-[#1b1d20]">
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <p className="text-xs text-[#6f6a63] dark:text-[#848078]">
+                {course.priceIdr <= 0 ? 'Free starter playbook' : 'One-time lifetime access'}
+              </p>
+              <p className="font-mono text-2xl font-semibold text-[#1a1917] tabular-nums dark:text-[#eceae4]">
+                {course.priceIdr <= 0 ? 'Free' : formatIdr(course.priceIdr)}
+              </p>
+            </div>
+            <CourseAccessCta
+              slug={course.slug}
+              priceIdr={course.priceIdr}
+              hasFreePreview={hasFreePreview}
+            />
+          </div>
+
           {/* Quick Facts Strip */}
           <div className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-zinc-200/80 bg-white/80 px-4 py-3 backdrop-blur-xs dark:border-zinc-800/80 dark:bg-zinc-900/70">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">Chapters</p>
-              <p className="mt-0.5 text-lg font-bold text-zinc-900 dark:text-zinc-50">
+            <div className="rounded-xl border border-black/10 bg-[#fdfcf9] px-4 py-3 dark:border-white/10 dark:bg-[#1b1d20]">
+              <p className="text-xs text-[#6f6a63] dark:text-[#848078]">Chapters</p>
+              <p className="mt-0.5 font-mono text-lg font-semibold text-[#1a1917] tabular-nums dark:text-[#eceae4]">
                 {syllabus.length}
               </p>
             </div>
-            <div className="rounded-xl border border-zinc-200/80 bg-white/80 px-4 py-3 backdrop-blur-xs dark:border-zinc-800/80 dark:bg-zinc-900/70">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">Hands-On Labs</p>
-              <p className="mt-0.5 text-lg font-bold text-indigo-600 dark:text-indigo-400">
+            <div className="rounded-xl border border-black/10 bg-[#fdfcf9] px-4 py-3 dark:border-white/10 dark:bg-[#1b1d20]">
+              <p className="text-xs text-[#6f6a63] dark:text-[#848078]">Hands-on labs</p>
+              <p className="mt-0.5 font-mono text-lg font-semibold text-[#1d4ed8] tabular-nums dark:text-[#60a5fa]">
                 {labs.length}
               </p>
             </div>
-            <div className="rounded-xl border border-zinc-200/80 bg-white/80 px-4 py-3 backdrop-blur-xs dark:border-zinc-800/80 dark:bg-zinc-900/70">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">Lab Effort</p>
-              <p className="mt-0.5 text-lg font-bold text-zinc-900 dark:text-zinc-50">
+            <div className="rounded-xl border border-black/10 bg-[#fdfcf9] px-4 py-3 dark:border-white/10 dark:bg-[#1b1d20]">
+              <p className="text-xs text-[#6f6a63] dark:text-[#848078]">Lab effort</p>
+              <p className="mt-0.5 font-mono text-lg font-semibold text-[#1a1917] tabular-nums dark:text-[#eceae4]">
                 {totalLabMinutes > 0 ? `~${totalLabMinutes}m` : 'Self-paced'}
               </p>
             </div>
-            <div className="rounded-xl border border-zinc-200/80 bg-white/80 px-4 py-3 backdrop-blur-xs dark:border-zinc-800/80 dark:bg-zinc-900/70">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">Credential</p>
-              <p className="mt-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+            <div className="rounded-xl border border-black/10 bg-[#fdfcf9] px-4 py-3 dark:border-white/10 dark:bg-[#1b1d20]">
+              <p className="text-xs text-[#6f6a63] dark:text-[#848078]">Credential</p>
+              <p className="mt-1 text-sm font-medium text-[#15803d] dark:text-[#4ade80]">
                 Verifiable PDF
               </p>
             </div>
@@ -240,10 +248,10 @@ export default async function CourseDetailPage({
             <section>
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                    Course Syllabus
+                  <h2 className="font-display text-2xl font-normal tracking-[-0.02em] text-[#1a1917] dark:text-[#eceae4]">
+                    Course syllabus
                   </h2>
-                  <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                  <p className="mt-0.5 text-xs text-[#6f6a63] dark:text-[#848078]">
                     Every chapter is indexed into pgvector for cited AI tutoring and auto-quizzes.
                   </p>
                 </div>
@@ -252,23 +260,23 @@ export default async function CourseDetailPage({
                 </Badge>
               </div>
 
-              <div className="mt-4 divide-y divide-zinc-200/80 overflow-hidden rounded-2xl border border-zinc-200/90 bg-white shadow-2xs dark:divide-zinc-800/80 dark:border-zinc-800/90 dark:bg-zinc-900/80">
+              <div className="mt-4 divide-y divide-black/10 overflow-hidden rounded-xl border border-black/10 bg-[#fdfcf9] dark:divide-white/10 dark:border-white/10 dark:bg-[#1b1d20]">
                 {syllabus.map((chapter) => (
                   <div
                     key={chapter.id}
-                    className="flex flex-col items-start justify-between gap-3 px-4 py-4 transition-colors hover:bg-zinc-50/70 sm:flex-row sm:items-center sm:px-5 dark:hover:bg-zinc-800/40"
+                    className="flex flex-col items-start justify-between gap-3 px-4 py-4 transition-colors hover:bg-[#f2efe9]/60 sm:flex-row sm:items-center sm:px-5 dark:hover:bg-[#24262b]/60"
                   >
                     <div className="flex min-w-0 items-center gap-3.5">
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-100 font-mono text-xs font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-black/10 bg-[#f2efe9] font-mono text-xs font-medium text-[#57534e] tabular-nums dark:border-white/10 dark:bg-[#24262b] dark:text-[#a4a096]">
                         {String(chapter.position).padStart(2, '0')}
                       </span>
                       <div>
-                        <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                        <p className="text-sm font-medium text-[#1a1917] dark:text-[#eceae4]">
                           {chapter.title}
                         </p>
-                        <p className="mt-0.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <p className="mt-0.5 font-mono text-xs text-[#6f6a63] tabular-nums dark:text-[#848078]">
                           {chapter.chunkCount > 0
-                            ? `AI Indexed · ${chapter.chunkCount} chunks`
+                            ? `AI indexed · ${chapter.chunkCount} chunks`
                             : `Status: ${chapter.indexStatus}`}
                         </p>
                       </div>
@@ -276,14 +284,14 @@ export default async function CourseDetailPage({
                     {chapter.isFreePreview ? (
                       <Link
                         href={`/learn/${course.slug}/${chapter.slug}`}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#1d4ed8]/25 bg-[#1d4ed8]/[0.06] px-3 py-1.5 text-xs font-medium text-[#1d4ed8] transition-colors hover:bg-[#1d4ed8]/10 dark:border-[#60a5fa]/30 dark:bg-[#60a5fa]/10 dark:text-[#60a5fa] dark:hover:bg-[#60a5fa]/15"
                       >
-                        <Eye className="h-3.5 w-3.5" />
+                        <Eye className="h-3.5 w-3.5" strokeWidth={1.5} />
                         Free preview
                       </Link>
                     ) : (
-                      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-zinc-400">
-                        <Lock className="h-3.5 w-3.5" />
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-[#6f6a63] dark:text-[#848078]">
+                        <Lock className="h-3.5 w-3.5" strokeWidth={1.5} />
                         Enrolled only
                       </span>
                     )}
@@ -296,70 +304,70 @@ export default async function CourseDetailPage({
             {labs.length > 0 && (
               <MotionReveal className="cv-auto-section">
                 <section>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                      Hands-On Projects &amp; Labs
-                    </h2>
-                    <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                      Ship real deliverables and pass human creator code review to earn your certificate.
-                    </p>
-                  </div>
-                  <Badge variant="accent">Build Proof of Skill</Badge>
-                </div>
-
-                <div className="mt-4 space-y-3.5">
-                  {labs.map((lab) => (
-                    <div
-                      key={lab.id}
-                      className="relative overflow-hidden rounded-2xl border border-zinc-200/90 bg-white p-5 pl-6 shadow-2xs dark:border-zinc-800/90 dark:bg-zinc-900/80"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-indigo-500 to-violet-500"
-                      />
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400">
-                          <Wrench className="h-3.5 w-3.5" />
-                          Project Lab {String(lab.position).padStart(2, '0')}
-                        </span>
-                        <div className="flex items-center gap-3 font-mono text-xs text-zinc-500">
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="h-3.5 w-3.5" />
-                            ~{lab.estimatedMinutes} min
-                          </span>
-                          <Badge variant="neutral">{lab.deliverableCount} deliverables</Badge>
-                        </div>
-                      </div>
-                      <h3 className="mt-2 text-base font-semibold text-zinc-900 dark:text-zinc-50">
-                        {lab.title}
-                      </h3>
-                      <p className="mt-1 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                        {lab.summary}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-display text-2xl font-normal tracking-[-0.02em] text-[#1a1917] dark:text-[#eceae4]">
+                        Hands-on projects &amp; labs
+                      </h2>
+                      <p className="mt-0.5 text-xs text-[#6f6a63] dark:text-[#848078]">
+                        Deliver production code and pass human creator review to earn your certificate.
                       </p>
                     </div>
-                  ))}
-                </div>
-              </section>
+                    <Badge variant="accent">Build proof of skill</Badge>
+                  </div>
+
+                  <div className="mt-4 space-y-3.5">
+                    {labs.map((lab) => (
+                      <div
+                        key={lab.id}
+                        className="relative overflow-hidden rounded-xl border border-black/10 bg-[#fdfcf9] p-5 pl-6 dark:border-white/10 dark:bg-[#1b1d20]"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-y-0 left-0 w-0.5 bg-[#1d4ed8] dark:bg-[#60a5fa]"
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[#1d4ed8] tabular-nums dark:text-[#60a5fa]">
+                            <Wrench className="h-3.5 w-3.5" strokeWidth={1.5} />
+                            Project Lab {String(lab.position).padStart(2, '0')}
+                          </span>
+                          <div className="flex items-center gap-3 font-mono text-xs text-[#6f6a63] tabular-nums dark:text-[#848078]">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="h-3.5 w-3.5" strokeWidth={1.5} />
+                              ~{lab.estimatedMinutes} min
+                            </span>
+                            <Badge variant="neutral">{lab.deliverableCount} deliverables</Badge>
+                          </div>
+                        </div>
+                        <h3 className="mt-2 text-base font-semibold text-[#1a1917] dark:text-[#eceae4]">
+                          {lab.title}
+                        </h3>
+                        <p className="mt-1 text-sm leading-relaxed text-[#57534e] dark:text-[#a4a096]">
+                          {lab.summary}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
               </MotionReveal>
             )}
 
             <LazyCourseReviews courseSlug={course.slug} />
           </div>
 
-          {/* Sticky Access Card */}
-          <aside className="min-w-0">
-            <Card className="sticky top-20 overflow-hidden shadow-md">
+          {/* Sticky Access Card (Desktop) */}
+          <aside className="hidden min-w-0 lg:block">
+            <Card className="sticky top-20 overflow-hidden">
               <div
                 aria-hidden="true"
-                className="h-1.5 w-full bg-gradient-to-r from-indigo-600 via-violet-500 to-emerald-500"
+                className="h-0.5 w-full bg-[#1d4ed8] dark:bg-[#60a5fa]"
               />
               <CardHeader>
-                <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                <p className="text-xs text-[#6f6a63] dark:text-[#848078]">
                   {course.priceIdr <= 0 ? 'Free starter playbook' : 'One-time lifetime access'}
                 </p>
-                <CardTitle className="font-mono text-3xl font-extrabold">
-                  {formatIdr(course.priceIdr)}
+                <CardTitle className="font-mono text-3xl font-semibold tabular-nums">
+                  {course.priceIdr <= 0 ? 'Free' : formatIdr(course.priceIdr)}
                 </CardTitle>
               </CardHeader>
               <CardContent className="flex flex-col gap-5">
@@ -368,25 +376,25 @@ export default async function CourseDetailPage({
                   priceIdr={course.priceIdr}
                   hasFreePreview={hasFreePreview}
                 />
-                <ul className="space-y-3 border-t border-zinc-100 pt-4 text-xs leading-relaxed text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
+                <ul className="space-y-3 border-t border-black/10 pt-4 text-xs leading-relaxed text-[#57534e] dark:border-white/10 dark:text-[#a4a096]">
                   <li className="flex items-start gap-2.5">
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#15803d] dark:text-[#4ade80]" strokeWidth={1.5} />
                     <span>Full Markdown chapters, personal study notes, bookmarks &amp; PDFs</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#15803d] dark:text-[#4ade80]" strokeWidth={1.5} />
                     <span>Hands-on engineering labs with 48h creator review &amp; feedback</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#15803d] dark:text-[#4ade80]" strokeWidth={1.5} />
                     <span>
                       Verifiable PDF &amp; LinkedIn certificate upon completing chapters
                       {labs.length > 0 ? ' & passing labs' : ''}
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                    <span>Course-scoped AI Tutor with chapter citations &amp; Auto-Quizzes</span>
+                    <MessageSquareText className="mt-0.5 h-4 w-4 shrink-0 text-[#1d4ed8] dark:text-[#60a5fa]" strokeWidth={1.5} />
+                    <span>Course-scoped AI tutor with chapter citations &amp; auto-quizzes</span>
                   </li>
                 </ul>
               </CardContent>

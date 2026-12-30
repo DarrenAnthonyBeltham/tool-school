@@ -13,7 +13,7 @@ export function TabsList({
   return (
     <TabsPrimitive.List
       className={cn(
-        'inline-flex h-9 items-center rounded-lg border border-zinc-200 bg-zinc-100 p-1 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400',
+        'inline-flex h-9 items-center rounded-lg border border-black/10 bg-[#f2efe9] p-1 text-[#6f6a63] dark:border-white/10 dark:bg-[#101113] dark:text-[#848078]',
         className
       )}
       {...props}
@@ -28,7 +28,7 @@ export function TabsTrigger({
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        'inline-flex items-center justify-center rounded-md px-3 py-1 text-xs font-medium transition-all focus-visible:outline-none data-[state=active]:bg-white data-[state=active]:text-zinc-900 data-[state=active]:shadow-xs dark:data-[state=active]:bg-zinc-800 dark:data-[state=active]:text-zinc-50',
+        'inline-flex cursor-pointer items-center justify-center rounded-md px-3 py-1 text-xs font-medium transition-[color,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]/60 dark:focus-visible:ring-[#60a5fa]/60 data-[state=active]:bg-[#fdfcf9] data-[state=active]:text-[#1a1917] data-[state=active]:shadow-[0_1px_2px_rgba(26,25,23,0.06)] dark:data-[state=active]:bg-[#24262b] dark:data-[state=active]:text-[#eceae4] dark:data-[state=active]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]',
         className
       )}
       {...props}
